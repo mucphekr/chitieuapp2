@@ -1,5 +1,5 @@
 // Service Worker cho Sổ Tay Chi Tiêu Gia Đình
-const CACHE_NAME = 'chitieu-v2.0';
+const CACHE_NAME = 'chitieu-v2.1';
 const urlsToCache = [
     '/',
     '/index.html',

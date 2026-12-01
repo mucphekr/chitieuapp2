@@ -216,6 +216,12 @@ function cancelWalletDrag() {
     });
 }
 
+function isTouchViewport() {
+    if (typeof window === 'undefined') return false;
+    var coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return coarse || ('ontouchstart' in window && window.innerWidth < 900);
+}
+
 function showAppModal(id) {
     var modal = document.getElementById(id);
     if (!modal) return;
@@ -231,8 +237,13 @@ function showAppModal(id) {
     });
     modal.style.display = 'flex';
     document.body.classList.add('modal-open');
-    var first = modal.querySelector('input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), button:not(:disabled)');
-    if (first) first.focus();
+    // On mobile touch screens, focus the modal container instead of an input so the virtual keyboard & Safari zoom don't pop up unexpectedly
+    if (isTouchViewport()) {
+        modal.focus({ preventScroll: true });
+    } else {
+        var first = modal.querySelector('input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), button:not(:disabled)');
+        if (first) first.focus({ preventScroll: true });
+    }
 }
 
 function hideAppModal(id, restoreFocus) {
@@ -245,17 +256,19 @@ function hideAppModal(id, restoreFocus) {
         document.body.classList.remove('modal-open');
     }
     if (restoreFocus !== false && previous) {
-        if (previous.element.isConnected && !previous.element.disabled) previous.element.focus();
-        else if (previous.walletId !== null) focusWalletAction(previous.walletId, previous.action);
-        else if (previous.transactionId && previous.listId) {
+        if (previous.element && previous.element.isConnected && !previous.element.disabled) {
+            previous.element.focus({ preventScroll: true });
+        } else if (previous.walletId !== null) {
+            focusWalletAction(previous.walletId, previous.action);
+        } else if (previous.transactionId && previous.listId) {
             var list = document.getElementById(previous.listId);
-            var replacement = Array.from(list.querySelectorAll('.edit-btn')).find(function(button) {
+            var replacement = list && Array.from(list.querySelectorAll('.edit-btn')).find(function(button) {
                 return button.dataset.transactionId === previous.transactionId;
             });
-            if (replacement) replacement.focus();
-            else {
+            if (replacement) replacement.focus({ preventScroll: true });
+            else if (list) {
                 list.tabIndex = -1;
-                list.focus();
+                list.focus({ preventScroll: true });
             }
         }
     }

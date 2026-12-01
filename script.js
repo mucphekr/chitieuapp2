@@ -654,7 +654,9 @@ function initializeApp() {
 
         // Quick add buttons
         var headerAddBtn = document.getElementById('header-add-btn');
-        if (headerAddBtn) headerAddBtn.addEventListener('click', openAddTransactionModal);
+        if (headerAddBtn) {
+            headerAddBtn.addEventListener('click', function() { openAddTransactionModal(); });
+        }
         var quickAddDateBtn = document.getElementById('quick-add-date-btn');
         if (quickAddDateBtn) {
             quickAddDateBtn.addEventListener('click', function() {
@@ -887,7 +889,9 @@ function setupEnhancedFormControls() {
                 input.value = current * mulVal;
             }
             updateAmountPreview('amount', 'currency', 'add-amount-preview');
-            input.focus();
+            if (!(typeof isTouchViewport === 'function' && isTouchViewport())) {
+                input.focus({ preventScroll: true });
+            }
         });
     });
 
@@ -951,7 +955,7 @@ function openAddTransactionModal(prefillDate) {
     if (wSelect && currentWallet) {
         wSelect.value = currentWallet;
     }
-    if (prefillDate && typeof setSelectedDate === 'function') {
+    if (typeof prefillDate === 'string' && prefillDate && typeof setSelectedDate === 'function') {
         setSelectedDate(prefillDate);
     } else if (selectedDate && typeof setSelectedDate === 'function') {
         setSelectedDate(selectedDate);
@@ -960,7 +964,9 @@ function openAddTransactionModal(prefillDate) {
     updateAmountPreview('amount', 'currency', 'add-amount-preview');
     if (typeof showAppModal === 'function') showAppModal('add-transaction-modal');
     var amountInput = document.getElementById('amount');
-    if (amountInput && !amountInput.disabled) amountInput.focus();
+    if (amountInput && !amountInput.disabled && !(typeof isTouchViewport === 'function' && isTouchViewport())) {
+        amountInput.focus({ preventScroll: true });
+    }
 }
 
 function closeAddTransactionModal() {
@@ -2435,5 +2441,20 @@ document.addEventListener('DOMContentLoaded', initThemeSystem);
 document.addEventListener('visibilitychange', function() {
     if (document.body) {
         document.body.classList.toggle('tab-hidden', Boolean(document.hidden));
+    }
+});
+
+// Keep focused modal inputs visible above mobile soft keyboard without causing viewport jump
+document.addEventListener('focusin', function(e) {
+    var target = e.target;
+    if (!target || typeof target.matches !== 'function' || !target.matches('input, select, textarea')) return;
+    var modal = typeof target.closest === 'function' ? target.closest('.modal-overlay') : null;
+    if (!modal || modal.style.display !== 'flex') return;
+    if (typeof isTouchViewport === 'function' && isTouchViewport() && typeof target.scrollIntoView === 'function') {
+        setTimeout(function() {
+            if (document.activeElement === target) {
+                target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }, 300);
     }
 });

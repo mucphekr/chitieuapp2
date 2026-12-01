@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Sổ Tay Chi Tiêu Gia Đình</title>
 
     <!-- PWA Meta Tags -->
@@ -303,7 +303,10 @@
                 <div class="dashboard-grid">
                     <section class="calendar-section card" id="calendar-section">
                         <div class="calendar-header">
-                            <h2>Lịch Theo Dõi</h2>
+                            <div class="calendar-title-row">
+                                <h2>Lịch Theo Dõi</h2>
+                                <button type="button" id="calendar-today-btn" class="calendar-today-btn" title="Về tháng hiện tại">Hôm nay</button>
+                            </div>
                             <div class="calendar-controls">
                                 <button type="button" id="prev-month" class="icon-btn" aria-label="Tháng trước" title="Tháng trước">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
@@ -328,7 +331,6 @@
                                 <button type="button" id="next-month" class="icon-btn" aria-label="Tháng sau" title="Tháng sau">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                                 </button>
-                                <button type="button" id="calendar-today-btn" class="calendar-today-btn" title="Về tháng hiện tại">Hôm nay</button>
                             </div>
                         </div>
 
