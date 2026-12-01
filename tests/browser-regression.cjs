@@ -119,6 +119,7 @@ async function run() {
         });
         await page.waitForFunction(() => settingsReady && transactionsReady);
         assert.equal(await page.locator('.wallet-item').count(), 3);
+        await page.locator('.desktop-nav .nav-tab[data-view="reports"]').click();
         await page.selectOption('#report-period', 'all');
         assert.equal(await page.locator('.report-results .transaction-card').count(), 3);
         await page.fill('#report-query', 'an toi');
@@ -133,6 +134,7 @@ async function run() {
         assert.equal(await page.evaluate(() => __mock.records.get('users/A/transactions/old').date), '2001-02-03');
         console.log('PASS reports/search and historical edit');
 
+        await page.locator('#toggle-wallet-manage').click();
         await page.fill('#new-wallet-name', '<img src=x onerror=window.xss=1>');
         await page.locator('#add-wallet-form button[type=submit]').click();
         await page.waitForFunction(() => wallets.length === 4);
@@ -170,7 +172,7 @@ async function run() {
         assert.equal(concurrentWallets.findIndex(w=>w.id==='saving')+1,concurrentWallets.findIndex(w=>w.id==='chung'));
         console.log('PASS transaction retries preserve concurrent changes and keyboard reorder persists');
 
-        await page.evaluate(() => { selectWallet('chung'); __mock.holdWrite = true; });
+        await page.evaluate(() => { selectWallet('chung'); __mock.holdWrite = true; openAddTransactionModal(); });
         await page.fill('#amount', '1200');
         await page.fill('#description', 'Keep this draft');
         await page.locator('#add-transaction-form button[type=submit]').click();
@@ -193,10 +195,12 @@ async function run() {
         await page.waitForFunction(() => settingsReady && transactionsReady);
         assert.equal(await page.evaluate(() => window.monthAfterOverflow), 1);
         assert.equal(await page.evaluate(() => currentWallet), 'b-wallet');
+        await page.locator('.desktop-nav .nav-tab[data-view="reports"]').click();
         assert.equal(await page.locator('#report-query').inputValue(), '');
         assert.equal(await page.locator('#report-month').inputValue(), await page.evaluate(() => reportState.month));
         await page.evaluate(() => oldSubscription.callback({exists:true,data:()=>({wallets:[{id:'leak',name:'LEAK',icon:'!'}]})}));
         assert.equal(await page.locator('.wallet-item').count(), 1);
+        await page.locator('.desktop-nav .nav-tab[data-view="overview"]').click();
         await page.evaluate(() => { currentMonth = new Date(2026,0,1); renderCalendar(); });
         await page.locator('#next-month').click();
         assert.equal(await page.evaluate(() => currentMonth.getMonth()), 1);
@@ -206,9 +210,9 @@ async function run() {
         await page.evaluate(() => __mock.login('A'));
         await page.waitForFunction(() => settingsReady && transactionsReady);
         await page.evaluate(() => selectWallet('chung'));
-        await page.selectOption('#report-period', 'all');
         await page.screenshot({path:path.join(os.tmpdir(),'chitieu-desktop.png'),fullPage:true});
         await page.setViewportSize({width:375,height:667});
+        await page.locator('#toggle-wallet-manage').click();
         await page.locator('#wallet-tabs').scrollIntoViewIfNeeded();
         const first = page.locator('.wallet-item').first();
         const second = page.locator('.wallet-item').nth(1);
@@ -231,6 +235,8 @@ async function run() {
         await cdp.detach();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.screenshot({path:path.join(os.tmpdir(),'chitieu-mobile.png'),fullPage:true});
+        await page.locator('.mobile-nav-item[data-view="reports"]').click();
+        await page.selectOption('#report-period', 'all');
         await page.locator('#reports-section').screenshot({path:path.join(os.tmpdir(),'chitieu-report-mobile.png')});
         await page.locator('.wallet-item').first().locator('.edit-wallet').click();
         await page.keyboard.press('Escape');

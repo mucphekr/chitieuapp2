@@ -210,3 +210,24 @@ test('report totals cover all filtered pages, pagination clamps, and reset remov
     assert.equal(app.reportDom.inputs.period.value, 'month');
     assert.equal(app.reportDom.inputs.month.value, app.reportState.month);
 });
+
+test('multi-currency totals separate KRW and VND instead of mixing raw numbers', () => {
+    const { context: app } = fixture();
+    app.transactions = [
+        { id: 'krw-1', wallet: 'first-wallet', date: '2026-01-10', type: 'expense', amount: 15000, currency: 'KRW', description: 'Coffee', category: 'Food', source: 'Card' },
+        { id: 'vnd-1', wallet: 'first-wallet', date: '2026-01-10', type: 'expense', amount: 250000, currency: 'VND', description: 'Pho', category: 'Food', source: 'Cash' },
+        { id: 'krw-2', wallet: 'first-wallet', date: '2026-01-11', type: 'income', amount: 100000, currency: 'KRW', description: 'Bonus', category: 'Salary', source: 'Bank' }
+    ];
+    const agg = app.aggregateByCurrency(app.getFilteredTransactions());
+    assert.deepEqual(Array.from(agg.currencies), ['KRW', 'VND']);
+    assert.equal(agg.map.KRW.income, 100000);
+    assert.equal(agg.map.KRW.expense, 15000);
+    assert.equal(agg.map.KRW.net, 85000);
+    assert.equal(agg.map.VND.expense, 250000);
+    assert.equal(agg.map.VND.net, -250000);
+    app.calculateSummary();
+    assert.ok(app.totalExpenseSummary.textContent.includes(app.formatCurrency(15000, 'KRW')));
+    assert.ok(app.totalExpenseSummary.textContent.includes(app.formatCurrency(250000, 'VND')));
+    assert.equal(app.formatCompactCurrency(50000, 'KRW'), '₩50k');
+    assert.equal(app.formatCompactCurrency(1500000, 'VND'), '1.5M₫');
+});

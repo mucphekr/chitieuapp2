@@ -218,15 +218,20 @@ function cancelWalletDrag() {
 
 function showAppModal(id) {
     var modal = document.getElementById(id);
+    if (!modal) return;
     var active = document.activeElement;
-    var walletItem = active.closest('.wallet-item');
-    var transactionList = active.closest('#report-results, #transaction-list');
-    modalReturnFocus.set(id, { element: active,
-        walletId: walletItem ? walletItem.dataset.wallet : null, action: active.dataset.action,
-        transactionId: active.dataset.transactionId, listId: transactionList && transactionList.id });
+    var walletItem = active && typeof active.closest === 'function' ? active.closest('.wallet-item') : null;
+    var transactionList = active && typeof active.closest === 'function' ? active.closest('#report-results, #transaction-list') : null;
+    modalReturnFocus.set(id, {
+        element: active,
+        walletId: walletItem ? walletItem.dataset.wallet : null,
+        action: active && active.dataset ? active.dataset.action : null,
+        transactionId: active && active.dataset ? active.dataset.transactionId : null,
+        listId: transactionList && transactionList.id
+    });
     modal.style.display = 'flex';
     document.body.classList.add('modal-open');
-    var first = modal.querySelector('input:not([type="hidden"]):not(:disabled), select:not(:disabled), button:not(:disabled)');
+    var first = modal.querySelector('input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), button:not(:disabled)');
     if (first) first.focus();
 }
 
@@ -263,7 +268,7 @@ document.addEventListener('keydown', function(event) {
         event.preventDefault();
         hideAppModal(modal.id);
     } else if (event.key === 'Tab') {
-        var controls = Array.from(modal.querySelectorAll('button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), [tabindex="0"]'));
+        var controls = Array.from(modal.querySelectorAll('button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), [tabindex="0"]'));
         if (!controls.length) { event.preventDefault(); return; }
         var first = controls[0];
         var last = controls[controls.length - 1];
