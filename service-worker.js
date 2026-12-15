@@ -1,13 +1,13 @@
 // Service Worker cho Sổ Tay Chi Tiêu Gia Đình
-const CACHE_NAME = 'chitieu-v2.3';
+const CACHE_NAME = 'chitieu-v2.4';
 const urlsToCache = [
     './',
     './index.html',
-    './style.css',
-    './themes.css',
-    './script.js',
-    './wallets.js',
-    './reports.js',
+    './style.css?v=2.4',
+    './themes.css?v=2.4',
+    './script.js?v=2.4',
+    './wallets.js?v=2.4',
+    './reports.js?v=2.4',
     './manifest.json',
     './icons/icon.svg',
     './icons/icon-180x180.png',
@@ -51,7 +51,7 @@ self.addEventListener('message', function(event) {
     }
 });
 
-// Network First with safe GET & same-origin/http(s) guards
+// Network First (bypassing stale HTTP disk cache for app assets) with safe offline fallback
 self.addEventListener('fetch', function(event) {
     var request = event.request;
     if (request.method !== 'GET') return;
@@ -63,8 +63,11 @@ self.addEventListener('fetch', function(event) {
         return;
     }
 
+    var isSameOrigin = request.url.startsWith(self.location.origin);
+    var networkRequest = isSameOrigin ? new Request(request, { cache: 'no-cache' }) : request;
+
     event.respondWith(
-        fetch(request)
+        fetch(networkRequest)
             .then(function(response) {
                 if (response && response.status === 200 && response.type === 'basic') {
                     var responseToCache = response.clone();
@@ -77,9 +80,12 @@ self.addEventListener('fetch', function(event) {
             .catch(function() {
                 return caches.match(request).then(function(response) {
                     if (response) return response;
-                    if (request.mode === 'navigate') {
-                        return caches.match('./index.html') || caches.match('/index.html');
-                    }
+                    return caches.match(request, { ignoreSearch: true }).then(function(fallback) {
+                        if (fallback) return fallback;
+                        if (request.mode === 'navigate') {
+                            return caches.match('./index.html') || caches.match('/index.html');
+                        }
+                    });
                 });
             })
     );

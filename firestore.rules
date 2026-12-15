@@ -21,18 +21,25 @@ service cloud.firestore {
         );
     }
 
+    function isOptionalShortString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
     function isValidTransaction(data) {
-      return data.keys().hasAll(['wallet', 'type', 'date', 'amount'])
-        && data.wallet is string && data.wallet.size() > 0 && data.wallet.size() <= 120
+      return data.keys().hasAll(['type', 'date', 'amount'])
+        && isOptionalShortString(data, 'wallet', 120)
         && data.type in ['expense', 'income', 'transfer']
-        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 16
         && data.amount is number && data.amount > 0 && data.amount <= 1000000000000000
-        && (!('currency' in data) || data.currency in ['KRW', 'VND'])
-        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
-        && (!('category' in data) || (data.category is string && data.category.size() <= 120))
-        && (!('source' in data) || (data.source is string && data.source.size() <= 120))
-        && (!('member' in data) || (data.member is string && data.member.size() <= 80))
-        && (!('toWallet' in data) || (data.toWallet is string && data.toWallet.size() <= 120));
+        && (!('currency' in data) || data.currency == null || data.currency in ['KRW', 'VND', ''])
+        && isOptionalShortString(data, 'description', 500)
+        && isOptionalShortString(data, 'category', 120)
+        && isOptionalShortString(data, 'source', 120)
+        && isOptionalShortString(data, 'member', 80)
+        && isOptionalShortString(data, 'toWallet', 120)
+        && isOptionalShortString(data, 'recurringId', 120);
     }
 
     // Hồ sơ người dùng và toàn bộ dữ liệu cá nhân (cô lập tuyệt đối theo UID)

@@ -43,8 +43,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
 
-    <link rel="stylesheet" href="themes.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="themes.css?v=2.4">
+    <link rel="stylesheet" href="style.css?v=2.4">
 
     <!-- Firebase SDK (Compat) -->
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
@@ -928,15 +928,18 @@
     <!-- Non-blocking Toast Container -->
     <div id="app-toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="script.js"></script>
-    <script src="wallets.js"></script>
-    <script src="reports.js"></script>
+    <script src="script.js?v=2.4"></script>
+    <script src="wallets.js?v=2.4"></script>
+    <script src="reports.js?v=2.4"></script>
 
     <!-- PWA Service Worker & Install Prompt Wiring -->
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function() {
                 navigator.serviceWorker.register('./service-worker.js')
+                    .then(function(reg) {
+                        if (reg && typeof reg.update === 'function') reg.update();
+                    })
                     .catch(function(error) {
                         console.log('Service Worker registration failed:', error);
                     });
