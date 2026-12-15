@@ -1,7 +1,7 @@
 // Reports use the same in-memory snapshot and wallet as the calendar.
 var reportState = createReportState();
 var reportDom = null;
-var reportChoiceKeys = { category: '', source: '' };
+var reportChoiceKeys = { category: '', source: '', member: '' };
 
 function createReportState() {
     return {
@@ -9,6 +9,7 @@ function createReportState() {
         type: '',
         category: '',
         source: '',
+        member: '',
         period: 'month',
         month: localDateString(new Date()).slice(0, 7),
         start: '',
@@ -25,7 +26,14 @@ function normalizeReportText(value) {
 }
 
 function getTransactionSearchText(transaction) {
-    var raw = [transaction.description, transaction.category, transaction.source, transaction.amount, transaction.date].join(' ');
+    var raw = [
+        transaction.description,
+        transaction.category,
+        transaction.source,
+        transaction.member,
+        transaction.amount,
+        transaction.date
+    ].join(' ');
     if (transaction._searchRaw === raw && typeof transaction._searchNorm === 'string') {
         return transaction._searchNorm;
     }
@@ -47,6 +55,7 @@ function getReportTransactions(items, filters) {
         if (filters.type && transaction.type !== filters.type) return false;
         if (filters.category && transaction.category !== filters.category) return false;
         if (filters.source && transaction.source !== filters.source) return false;
+        if (filters.member && (transaction.member || '') !== filters.member) return false;
         if (filters.period === 'month' && String(transaction.date || '').slice(0, 7) !== filters.month) return false;
         if (filters.period === 'custom' && filters.start && transaction.date < filters.start) return false;
         if (filters.period === 'custom' && filters.end && transaction.date > filters.end) return false;
@@ -63,9 +72,18 @@ function reportElement(tag, className, text) {
     return element;
 }
 
-function getMonthKeyOffset(monthOffset) {
-    var now = new Date();
-    var target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+function getMonthKeyOffset(monthOffset, baseYearMonth) {
+    var y, m;
+    if (baseYearMonth && /^\d{4}-\d{2}$/.test(baseYearMonth)) {
+        var parts = baseYearMonth.split('-');
+        y = parseInt(parts[0], 10);
+        m = parseInt(parts[1], 10) - 1;
+    } else {
+        var now = new Date();
+        y = now.getFullYear();
+        m = now.getMonth();
+    }
+    var target = new Date(y, m + monthOffset, 1);
     return target.getFullYear() + '-' + String(target.getMonth() + 1).padStart(2, '0');
 }
 
@@ -137,7 +155,7 @@ function initializeReports() {
         input.name = name;
         if (!options) input.type = type;
         if (options) options.forEach(function(option) { input.add(new Option(option[1], option[0])); });
-        if (name === 'query') input.placeholder = 'Tìm mô tả, danh mục, số tiền...';
+        if (name === 'query') input.placeholder = 'Tìm mô tả, danh mục, thành viên, số tiền...';
         wrapper.appendChild(label);
         wrapper.appendChild(input);
         filters.appendChild(wrapper);
@@ -155,9 +173,10 @@ function initializeReports() {
     field('month', 'Tháng', 'month');
     field('start', 'Từ ngày', 'date');
     field('end', 'Đến ngày', 'date');
-    field('type', 'Loại giao dịch', null, [['', 'Tất cả'], ['income', 'Thu nhập'], ['expense', 'Chi tiêu']]);
+    field('type', 'Loại giao dịch', null, [['', 'Tất cả'], ['income', 'Thu nhập'], ['expense', 'Chi tiêu'], ['transfer', 'Chuyển ví']]);
     field('category', 'Danh mục', null, [['', 'Tất cả danh mục']]);
     field('source', 'Nguồn tiền', null, [['', 'Tất cả nguồn tiền']]);
+    field('member', 'Thành viên', null, [['', 'Tất cả thành viên']]);
 
     var reset = reportElement('button', 'report-reset', 'Đặt lại bộ lọc');
     reset.type = 'button';
@@ -175,15 +194,40 @@ function initializeReports() {
     reportDom.status.setAttribute('aria-live', 'polite');
     statusRow.appendChild(reportDom.status);
 
-    reportDom.exportBtn = reportElement('button', 'report-export-btn', '📥 Tải CSV');
+    reportDom.exportBtn = reportElement('button', 'report-export-btn', '📥 Tải CSV (theo bộ lọc)');
     reportDom.exportBtn.type = 'button';
-    reportDom.exportBtn.title = 'Xuất dữ liệu ra file CSV (mở được bằng Excel)';
+    reportDom.exportBtn.title = 'Xuất kết quả đang lọc ra file CSV (mở được bằng Excel)';
     reportDom.exportBtn.addEventListener('click', function() { exportCSV(); });
     statusRow.appendChild(reportDom.exportBtn);
     contentContainer.appendChild(statusRow);
 
     reportDom.totals = reportElement('div', 'report-totals');
     contentContainer.appendChild(reportDom.totals);
+
+    // 6-Month Income vs Expense Trend Bar Chart
+    reportDom.trendSection = reportElement('div', 'report-trend-section');
+    reportDom.trendSection.style.display = 'none';
+    var trendHead = reportElement('div', 'chart-head-row');
+    reportDom.trendTitle = reportElement('h3', '', 'Xu hướng Thu - Chi 6 tháng');
+    trendHead.appendChild(reportDom.trendTitle);
+
+    var trendRight = reportElement('div', 'trend-legend');
+    var incLeg = reportElement('span', '');
+    incLeg.appendChild(reportElement('span', 'trend-legend-dot income'));
+    incLeg.appendChild(reportElement('span', '', 'Thu'));
+    var expLeg = reportElement('span', '');
+    expLeg.appendChild(reportElement('span', 'trend-legend-dot expense'));
+    expLeg.appendChild(reportElement('span', '', 'Chi'));
+    trendRight.appendChild(incLeg);
+    trendRight.appendChild(expLeg);
+    reportDom.trendCurrencyTabs = reportElement('div', 'chart-currency-tabs');
+    trendRight.appendChild(reportDom.trendCurrencyTabs);
+    trendHead.appendChild(trendRight);
+    reportDom.trendSection.appendChild(trendHead);
+
+    reportDom.trendBars = reportElement('div', 'trend-bars-grid');
+    reportDom.trendSection.appendChild(reportDom.trendBars);
+    contentContainer.appendChild(reportDom.trendSection);
 
     // Analytics Grid: Donut chart (Left) + Category Breakdown (Right)
     var analyticsGrid = reportElement('div', 'report-analytics-grid');
@@ -237,7 +281,7 @@ function initializeReports() {
 function syncReportInputs() {
     if (!reportDom) return;
     Object.keys(reportDom.inputs).forEach(function(name) {
-        reportDom.inputs[name].value = reportState[name];
+        reportDom.inputs[name].value = reportState[name] || '';
     });
     if (reportDom.quickButtons) {
         var thisMonth = getMonthKeyOffset(0);
@@ -255,6 +299,7 @@ function syncReportInputs() {
 
 function updateReportChoices(name, values, title) {
     var select = reportDom.inputs[name];
+    if (!select) return;
     var unique = Array.from(new Set(values.filter(function(value) { return typeof value === 'string' && value.length; })));
     if (reportState[name] && !unique.includes(reportState[name])) unique.push(reportState[name]);
     unique.sort(function(a, b) { return a.localeCompare(b, 'vi'); });
@@ -264,12 +309,12 @@ function updateReportChoices(name, values, title) {
         select.replaceChildren(new Option(title, ''));
         unique.forEach(function(value) { select.add(new Option(value, value)); });
     }
-    select.value = reportState[name];
+    select.value = reportState[name] || '';
 }
 
 function resetReportsState() {
     reportState = createReportState();
-    reportChoiceKeys = { category: '', source: '' };
+    reportChoiceKeys = { category: '', source: '', member: '' };
     if (!reportDom) return;
     reportDom.walletLabel.textContent = '';
     reportDom.status.textContent = '';
@@ -277,10 +322,19 @@ function resetReportsState() {
     reportDom.breakdown.replaceChildren();
     reportDom.results.replaceChildren();
     if (reportDom.chartSection) reportDom.chartSection.style.display = 'none';
+    if (reportDom.trendSection) reportDom.trendSection.style.display = 'none';
     reportDom.pagination.hidden = true;
     updateReportChoices('category', [], 'Tất cả danh mục');
     updateReportChoices('source', [], 'Tất cả nguồn tiền');
+    updateReportChoices('member', [], 'Tất cả thành viên');
     syncReportInputs();
+}
+
+function rankCategoryAmount(krwAmt, vndAmt) {
+    if (typeof approximateKrwRank === 'function') {
+        return approximateKrwRank(krwAmt, vndAmt);
+    }
+    return (Number(krwAmt) || 0) + ((Number(vndAmt) || 0) / 18);
 }
 
 function renderReports() {
@@ -296,6 +350,7 @@ function renderReports() {
         reportDom.breakdown.replaceChildren();
         reportDom.results.replaceChildren();
         if (reportDom.chartSection) reportDom.chartSection.style.display = 'none';
+        if (reportDom.trendSection) reportDom.trendSection.style.display = 'none';
         reportDom.pagination.hidden = true;
         reportDom.status.textContent = currentUser ? 'Đang tải dữ liệu báo cáo...' : '';
         return;
@@ -308,11 +363,14 @@ function renderReports() {
         reportState.page = 1;
         reportState.category = '';
         reportState.source = '';
+        reportState.member = '';
     }
 
     var walletTransactions = getFilteredTransactions();
+    var configuredMembers = typeof getSafeMembers === 'function' ? getSafeMembers() : [];
     updateReportChoices('category', categories.concat(walletTransactions.map(function(t) { return t.category; })), 'Tất cả danh mục');
     updateReportChoices('source', sources.concat(walletTransactions.map(function(t) { return t.source; })), 'Tất cả nguồn tiền');
+    updateReportChoices('member', configuredMembers.concat(walletTransactions.map(function(t) { return t.member; })), 'Tất cả thành viên');
 
     var invalidRange = reportState.period === 'custom' && reportState.start && reportState.end && reportState.start > reportState.end;
     var missingMonth = reportState.period === 'month' && !reportState.month;
@@ -331,21 +389,21 @@ function renderReports() {
     reportDom.status.classList.toggle('error', !!(invalidRange || missingMonth));
 
     // Accurate multi-currency aggregation
-    var agg = aggregateByCurrency(results);
+    var agg = aggregateByCurrency(results, currentWallet);
     var byCategory = new Map();
     var expenseByCurrencyAndCategory = { KRW: new Map(), VND: new Map() };
 
     results.forEach(function(transaction) {
+        if (transaction.type === 'transfer') return;
         var cur = transaction.currency === 'VND' ? 'VND' : 'KRW';
         var amount = Number(transaction.amount) || 0;
         var category = transaction.category || 'Chưa phân loại';
         if (!byCategory.has(category)) {
-            byCategory.set(category, { KRW: { income: 0, expense: 0 }, VND: { income: 0, expense: 0 }, sortTotal: 0 });
+            byCategory.set(category, { KRW: { income: 0, expense: 0 }, VND: { income: 0, expense: 0 } });
         }
         var entry = byCategory.get(category);
         if (transaction.type === 'income' || transaction.type === 'expense') {
             entry[cur][transaction.type] += amount;
-            entry.sortTotal += amount;
         }
         if (transaction.type === 'expense' && amount > 0) {
             var curMap = expenseByCurrencyAndCategory[cur];
@@ -358,7 +416,7 @@ function renderReports() {
     [
         ['Thu nhập', 'income', 'income'],
         ['Chi tiêu', 'expense', 'expense'],
-        ['Chênh lệch thu - chi', 'net', 'balance']
+        ['Chênh lệch ròng', 'net', 'balance']
     ].forEach(function(item) {
         var card = reportElement('div', 'report-total ' + item[2]);
         card.appendChild(reportElement('span', '', item[0]));
@@ -368,14 +426,17 @@ function renderReports() {
         reportDom.totals.appendChild(card);
     });
 
-    // Category Breakdown (multi-currency accurate)
+    // Category Breakdown (multi-currency normalized sort)
     reportDom.breakdown.replaceChildren();
     if (byCategory.size) {
         reportDom.breakdown.appendChild(reportElement('h3', '', 'Tổng theo danh mục'));
         Array.from(byCategory.entries()).sort(function(a, b) {
-            var expB = b[1].KRW.expense + b[1].VND.expense;
-            var expA = a[1].KRW.expense + a[1].VND.expense;
-            return (expB - expA) || (b[1].sortTotal - a[1].sortTotal);
+            var expRankB = rankCategoryAmount(b[1].KRW.expense, b[1].VND.expense);
+            var expRankA = rankCategoryAmount(a[1].KRW.expense, a[1].VND.expense);
+            if (expRankB !== expRankA) return expRankB - expRankA;
+            var allRankB = rankCategoryAmount(b[1].KRW.income + b[1].KRW.expense, b[1].VND.income + b[1].VND.expense);
+            var allRankA = rankCategoryAmount(a[1].KRW.income + a[1].KRW.expense, a[1].VND.income + a[1].VND.expense);
+            return allRankB - allRankA;
         }).forEach(function(entry) {
             var catName = entry[0];
             var data = entry[1];
@@ -415,8 +476,112 @@ function renderReports() {
     reportDom.next.disabled = reportState.page >= pageCount;
     reportDom.pageLabel.textContent = 'Trang ' + reportState.page + ' / ' + pageCount;
 
+    renderMonthlyTrendChart(walletTransactions);
     renderPieChart(expenseByCurrencyAndCategory);
     if (reportDom.exportBtn) reportDom.exportBtn.disabled = !results.length;
+}
+
+// === 6-MONTH TREND BAR CHART (MULTI-CURRENCY SAFE, ZERO LIBRARY) ===
+
+function renderMonthlyTrendChart(walletTransactions) {
+    if (!reportDom || !reportDom.trendSection || !reportDom.trendBars) return;
+
+    var anchorMonth = (reportState.period === 'month' && /^\d{4}-\d{2}$/.test(reportState.month || ''))
+        ? reportState.month
+        : localDateString(new Date()).slice(0, 7);
+
+    var monthKeys = [];
+    for (var offset = -5; offset <= 0; offset++) {
+        monthKeys.push(getMonthKeyOffset(offset, anchorMonth));
+    }
+    var monthSet = new Set(monthKeys);
+
+    var buckets = { KRW: {}, VND: {} };
+    var hasActivity = { KRW: false, VND: false };
+    monthKeys.forEach(function(mk) {
+        buckets.KRW[mk] = { income: 0, expense: 0 };
+        buckets.VND[mk] = { income: 0, expense: 0 };
+    });
+
+    (walletTransactions || []).forEach(function(t) {
+        if (t.type !== 'income' && t.type !== 'expense') return;
+        var mk = String(t.date || '').slice(0, 7);
+        if (!monthSet.has(mk)) return;
+        var cur = t.currency === 'VND' ? 'VND' : 'KRW';
+        var amt = Number(t.amount) || 0;
+        if (amt > 0) {
+            buckets[cur][mk][t.type] += amt;
+            hasActivity[cur] = true;
+        }
+    });
+
+    var activeCurs = ['KRW', 'VND'].filter(function(c) { return hasActivity[c]; });
+    if (!activeCurs.length) {
+        reportDom.trendSection.style.display = 'none';
+        return;
+    }
+
+    if (!activeCurs.includes(reportState.chartCurrency)) {
+        reportState.chartCurrency = activeCurs[0];
+    }
+    var cur = reportState.chartCurrency;
+    reportDom.trendSection.style.display = '';
+
+    if (reportDom.trendCurrencyTabs) {
+        reportDom.trendCurrencyTabs.replaceChildren();
+        if (activeCurs.length > 1) {
+            activeCurs.forEach(function(c) {
+                var btn = reportElement('button', 'chart-currency-btn' + (c === cur ? ' active' : ''), c === 'VND' ? '₫ VND' : '₩ KRW');
+                btn.type = 'button';
+                btn.addEventListener('click', function() {
+                    reportState.chartCurrency = c;
+                    renderReports();
+                });
+                reportDom.trendCurrencyTabs.appendChild(btn);
+            });
+        }
+    }
+
+    var maxVal = 1;
+    monthKeys.forEach(function(mk) {
+        maxVal = Math.max(maxVal, buckets[cur][mk].income, buckets[cur][mk].expense);
+    });
+
+    reportDom.trendBars.replaceChildren();
+    monthKeys.forEach(function(mk) {
+        var data = buckets[cur][mk];
+        var net = data.income - data.expense;
+        var col = reportElement('div', 'trend-month-col' + (reportState.period === 'month' && reportState.month === mk ? ' active' : ''));
+        col.title = 'Tháng ' + mk + ' · Thu ' + formatCurrency(data.income, cur) + ' / Chi ' + formatCurrency(data.expense, cur) + ' (Bấm để lọc)';
+        col.addEventListener('click', function() {
+            reportState.period = 'month';
+            reportState.month = mk;
+            reportState.page = 1;
+            renderReports();
+        });
+
+        var pair = reportElement('div', 'trend-pair');
+        var incBar = reportElement('div', 'trend-bar income');
+        var expBar = reportElement('div', 'trend-bar expense');
+        var incPct = data.income > 0 ? Math.max(4, Math.round((data.income / maxVal) * 100)) : 0;
+        var expPct = data.expense > 0 ? Math.max(4, Math.round((data.expense / maxVal) * 100)) : 0;
+        incBar.style.height = incPct + '%';
+        expBar.style.height = expPct + '%';
+        pair.appendChild(incBar);
+        pair.appendChild(expBar);
+        col.appendChild(pair);
+
+        var shortLabel = 'T' + parseInt(mk.slice(5, 7), 10) + '/' + mk.slice(2, 4);
+        col.appendChild(reportElement('span', 'trend-month-label', shortLabel));
+
+        var netText = (data.income === 0 && data.expense === 0)
+            ? '—'
+            : ((net >= 0 ? '+' : '-') + formatCompactCurrency(Math.abs(net), cur));
+        var netClass = 'trend-month-net' + (net > 0 ? ' positive' : net < 0 ? ' negative' : '');
+        col.appendChild(reportElement('span', netClass, netText));
+
+        reportDom.trendBars.appendChild(col);
+    });
 }
 
 // === PIE CHART (MULTI-CURRENCY SAFE) ===
@@ -451,7 +616,6 @@ function renderPieChart(expenseByCurrencyAndCategory) {
 
     reportDom.chartSection.style.display = '';
 
-    // Show currency toggle pills if both KRW and VND expenses exist
     if (reportDom.chartCurrencyTabs) {
         reportDom.chartCurrencyTabs.replaceChildren();
         if (activeCurrencies.length > 1) {
@@ -460,7 +624,7 @@ function renderPieChart(expenseByCurrencyAndCategory) {
                 tab.type = 'button';
                 tab.addEventListener('click', function() {
                     reportState.chartCurrency = cur;
-                    renderPieChart(expenseByCurrencyAndCategory);
+                    renderReports();
                 });
                 reportDom.chartCurrencyTabs.appendChild(tab);
             });
@@ -526,7 +690,57 @@ function renderPieChart(expenseByCurrencyAndCategory) {
     });
 }
 
-// === EXPORT CSV (INCLUDES CURRENCY COLUMN) ===
+// === EXPORT CSV (EXCEL FORMULA-INJECTION SAFE + FULL MULTI-WALLET SUPPORT) ===
+
+function csvEscape(value) {
+    var str = String(value === undefined || value === null ? '' : value);
+    // Neutralize leading formula triggers (=, +, -, @, tab, CR) so Excel never evaluates user text as formulas
+    if (/^[=+\-@\t\r]/.test(str)) {
+        str = "'" + str;
+    }
+    if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+        return '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+}
+
+function buildTransactionsCsvContent(rows) {
+    var csvRows = ['Ngày,Loại,Số tiền,Tiền tệ,Mô tả,Danh mục,Nguồn tiền,Thành viên,Ví,Ví nhận'];
+    rows.forEach(function(t) {
+        var typeLabel = t.type === 'income' ? 'Thu nhập' : (t.type === 'transfer' ? 'Chuyển ví' : 'Chi tiêu');
+        var fromName = typeof getWalletDisplayNameSafe === 'function' ? getWalletDisplayNameSafe(t.wallet) : (t.wallet || '');
+        var toName = (t.type === 'transfer' && t.toWallet)
+            ? (typeof getWalletDisplayNameSafe === 'function' ? getWalletDisplayNameSafe(t.toWallet) : t.toWallet)
+            : '';
+        var row = [
+            csvEscape(t.date || ''),
+            csvEscape(typeLabel),
+            Number(t.amount) || 0,
+            t.currency === 'VND' ? 'VND' : 'KRW',
+            csvEscape(t.description || ''),
+            csvEscape(t.category || 'Chưa phân loại'),
+            csvEscape(t.source || 'Chưa phân loại'),
+            csvEscape(t.member || ''),
+            csvEscape(fromName),
+            csvEscape(toName)
+        ];
+        csvRows.push(row.join(','));
+    });
+    return '\uFEFF' + csvRows.join('\n');
+}
+
+function triggerCsvDownload(csvContent, filename) {
+    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
 
 function exportCSV() {
     if (!reportDom) return;
@@ -537,46 +751,26 @@ function exportCSV() {
     }
 
     var wallet = wallets.find(function(item) { return item.id === currentWallet; });
-    var walletName = wallet ? (wallet.icon + ' ' + wallet.name) : 'Unknown';
-
-    var csvRows = ['Ngày,Loại,Số tiền,Tiền tệ,Mô tả,Danh mục,Nguồn tiền,Ví'];
-    results.forEach(function(t) {
-        var row = [
-            t.date || '',
-            t.type === 'income' ? 'Thu nhập' : 'Chi tiêu',
-            t.amount || 0,
-            t.currency === 'VND' ? 'VND' : 'KRW',
-            csvEscape(t.description || ''),
-            csvEscape(t.category || 'Chưa phân loại'),
-            csvEscape(t.source || 'Chưa phân loại'),
-            csvEscape(walletName)
-        ];
-        csvRows.push(row.join(','));
-    });
-
-    var csvContent = '\uFEFF' + csvRows.join('\n');
-    var blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    var url = URL.createObjectURL(blob);
-
-    var link = document.createElement('a');
-    link.href = url;
     var safeName = wallet ? wallet.name.replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]/g, '_') : 'data';
-    link.download = 'chitieu_' + safeName + '_' + localDateString(new Date()) + '.csv';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    var content = buildTransactionsCsvContent(results);
+    triggerCsvDownload(content, 'chitieu_' + safeName + '_' + localDateString(new Date()) + '.csv');
 
     if (typeof showAppToast === 'function') showAppToast('Đã xuất ' + results.length + ' giao dịch ra file CSV.', 'success');
 }
 
-function csvEscape(value) {
-    var str = String(value);
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return '"' + str.replace(/"/g, '""') + '"';
+function exportAllWalletsCSV() {
+    if (!Array.isArray(transactions) || !transactions.length) {
+        if (typeof showAppToast === 'function') showAppToast('Chưa có giao dịch nào để xuất!', 'error');
+        return;
     }
-    return str;
+    var sorted = transactions.slice().sort(function(a, b) {
+        return String(b.date || '').localeCompare(String(a.date || '')) || String(b.id || '').localeCompare(String(a.id || ''));
+    });
+    var content = buildTransactionsCsvContent(sorted);
+    triggerCsvDownload(content, 'chitieu_tat_ca_vi_' + localDateString(new Date()) + '.csv');
+    if (typeof showAppToast === 'function') {
+        showAppToast('Đã xuất toàn bộ ' + sorted.length + ' giao dịch của tất cả ví!', 'success');
+    }
 }
 
 document.addEventListener('DOMContentLoaded', initializeReports);

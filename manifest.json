@@ -1,13 +1,13 @@
 {
     "name": "Sổ Tay Chi Tiêu Gia Đình",
     "short_name": "Chi Tiêu",
-    "description": "Ứng dụng theo dõi thu nhập và chi tiêu gia đình",
-    "start_url": "/",
+    "description": "Ứng dụng theo dõi thu nhập, chi tiêu và ngân sách gia đình",
+    "start_url": "./",
     "display": "standalone",
     "background_color": "#fdf8fa",
     "theme_color": "#c93b6b",
     "orientation": "portrait-primary",
-    "scope": "/",
+    "scope": "./",
     "lang": "vi",
     "categories": ["finance", "lifestyle"],
     "icons": [
@@ -21,49 +21,67 @@
             "src": "icons/icon-72x72.png",
             "sizes": "72x72",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
         },
         {
             "src": "icons/icon-96x96.png",
             "sizes": "96x96",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
         },
         {
             "src": "icons/icon-128x128.png",
             "sizes": "128x128",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
         },
         {
             "src": "icons/icon-144x144.png",
             "sizes": "144x144",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
         },
         {
             "src": "icons/icon-152x152.png",
             "sizes": "152x152",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
+        },
+        {
+            "src": "icons/icon-180x180.png",
+            "sizes": "180x180",
+            "type": "image/png",
+            "purpose": "any"
         },
         {
             "src": "icons/icon-192x192.png",
             "sizes": "192x192",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
+        },
+        {
+            "src": "icons/icon-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
         },
         {
             "src": "icons/icon-384x384.png",
             "sizes": "384x384",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
         },
         {
             "src": "icons/icon-512x512.png",
             "sizes": "512x512",
             "type": "image/png",
-            "purpose": "maskable any"
+            "purpose": "any"
+        },
+        {
+            "src": "icons/icon-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
         }
     ],
     "shortcuts": [
@@ -71,9 +89,22 @@
             "name": "Thêm Chi Tiêu",
             "short_name": "Chi Tiêu",
             "description": "Thêm giao dịch chi tiêu mới",
-            "url": "/?action=add-expense",
+            "url": "./?action=add-expense",
+            "icons": [{"src": "icons/icon-96x96.png", "sizes": "96x96"}]
+        },
+        {
+            "name": "Thêm Thu Nhập",
+            "short_name": "Thu Nhập",
+            "description": "Thêm giao dịch thu nhập mới",
+            "url": "./?action=add-income",
+            "icons": [{"src": "icons/icon-96x96.png", "sizes": "96x96"}]
+        },
+        {
+            "name": "Xem Báo Cáo",
+            "short_name": "Báo Cáo",
+            "description": "Mở nhanh thống kê và biểu đồ",
+            "url": "./?action=reports",
             "icons": [{"src": "icons/icon-96x96.png", "sizes": "96x96"}]
         }
     ]
 }
-

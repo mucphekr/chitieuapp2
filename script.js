@@ -1,4 +1,4 @@
-// script.js — FIREBASE COMPAT + MULTI-USER AUTH + OPTIMIZED UI & MULTI-CURRENCY
+// script.js — FIREBASE COMPAT + MULTI-USER AUTH + OFFLINE SYNC + MULTI-CURRENCY + BUDGET & TRANSFERS
 
 // 1. CẤU HÌNH FIREBASE
 const firebaseConfig = {
@@ -11,10 +11,18 @@ const firebaseConfig = {
     measurementId: "G-SWZ590KJWN"
 };
 
-// 2. KHỞI TẠO FIREBASE
+// 2. KHỞI TẠO FIREBASE & OFFLINE PERSISTENCE
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const auth = firebase.auth();
+
+if (db && typeof db.enablePersistence === 'function') {
+    db.enablePersistence({ synchronizeTabs: true }).catch(function(err) {
+        if (err && err.code !== 'failed-precondition' && err.code !== 'unimplemented') {
+            console.warn('Firestore offline persistence:', err.code || err);
+        }
+    });
+}
 
 // === AUTHENTICATION LOGIC (MULTI-USER) ===
 
@@ -87,6 +95,12 @@ function showAuthSuccess(message) {
             authSuccess.style.display = 'none';
         }, 5000);
     }
+}
+
+function setAuthButtonBusy(button, busy, busyLabel, idleLabel) {
+    if (!button) return;
+    button.disabled = Boolean(busy);
+    button.textContent = busy ? busyLabel : idleLabel;
 }
 
 function loadSavedCredentials() {
@@ -172,10 +186,13 @@ function getDefaultSettings() {
     return {
         categories: ["Ăn uống", "Lương", "Đi lại", "Mua sắm", "Tiền nhà", "Giải trí", "Y tế", "Giáo dục"],
         sources: ["Tiền mặt", "Thẻ ATM", "Chuyển khoản", "Ví điện tử"],
+        members: ["Chung", "Vợ", "Chồng"],
         wallets: [
             { id: 'chung', icon: '🏠', name: 'Ví Chung' },
             { id: 'canhan', icon: '👤', name: 'Cá Nhân' }
-        ]
+        ],
+        budgets: {},
+        recurring: []
     };
 }
 
@@ -196,19 +213,54 @@ function createDefaultUserData(userId, displayName, email) {
     });
 }
 
-// === CHỨC NĂNG DI CHUYỂN DỮ LIỆU CŨ ===
+function isLegacyMigrationAllowed(user) {
+    if (!user || !user.email) return false;
+    var email = String(user.email).toLowerCase();
+    return email === 'nbvkr97@gmail.com' || email.indexOf('vietnhung') !== -1;
+}
+
+// === CHỨC NĂNG DI CHUYỂN DỮ LIỆU CŨ (GỘP AN TOÀN, KHÔNG GHI ĐÈ VÍ MỚI) ===
 var isMigrating = false;
+
+function mergeUniqueStrings(baseList, extraList) {
+    var result = Array.isArray(baseList) ? baseList.slice() : [];
+    var seen = new Set(result.map(function(s) { return String(s).trim().toLocaleLowerCase('vi'); }));
+    (Array.isArray(extraList) ? extraList : []).forEach(function(item) {
+        var norm = String(item || '').trim().toLocaleLowerCase('vi');
+        if (norm && !seen.has(norm)) {
+            seen.add(norm);
+            result.push(String(item).trim());
+        }
+    });
+    return result;
+}
+
+function mergeUniqueWallets(baseWallets, extraWallets) {
+    var result = Array.isArray(baseWallets) ? baseWallets.slice() : [];
+    var seenIds = new Set(result.map(function(w) { return w.id; }));
+    (Array.isArray(extraWallets) ? extraWallets : []).forEach(function(w) {
+        if (w && w.id && !seenIds.has(w.id)) {
+            seenIds.add(w.id);
+            result.push({ id: w.id, icon: w.icon || '💰', name: w.name || w.id });
+        }
+    });
+    return result;
+}
 
 function migrateOldData() {
     if (!currentUser) {
-        alert('Vui lòng đăng nhập trước khi di chuyển dữ liệu!');
+        if (typeof showAppToast === 'function') showAppToast('Vui lòng đăng nhập trước khi di chuyển dữ liệu!', 'error');
+        return;
+    }
+    if (!isLegacyMigrationAllowed(currentUser)) {
+        if (typeof showAppToast === 'function') showAppToast('Tài khoản hiện tại không có quyền đọc dữ liệu phiên bản cũ.', 'error');
         return;
     }
     if (isMigrating) {
-        alert('Đang di chuyển dữ liệu, vui lòng đợi...');
+        if (typeof showAppToast === 'function') showAppToast('Đang di chuyển dữ liệu, vui lòng đợi...', 'error');
         return;
     }
-    if (!confirm('Bạn có muốn di chuyển dữ liệu cũ (từ tài khoản vietnhung) sang tài khoản hiện tại?\n\nLưu ý: Thao tác này sẽ sao chép dữ liệu cũ vào tài khoản của bạn.')) {
+    if (!confirm('Sao chép dữ liệu cũ (từ tài khoản vietnhung) sang tài khoản hiện tại?\n\nCác ví và danh mục hiện tại của bạn vẫn được giữ nguyên.')) {
         return;
     }
 
@@ -217,12 +269,22 @@ function migrateOldData() {
     var oldTransactionsCol = db.collection('transactions');
     var oldSettingsDoc = db.collection('settings').doc('appData');
     var userDocRef = db.collection('users').doc(currentUser.uid);
+    var targetSettingsRef = userDocRef.collection('settings').doc('appData');
     var migratedTransactions = 0;
 
-    oldSettingsDoc.get().then(function(docSnap) {
+    Promise.all([oldSettingsDoc.get(), targetSettingsRef.get()]).then(function(snaps) {
         if (!isSessionCurrent(migrationSession)) throw new Error('Session changed');
-        if (docSnap.exists) {
-            return userDocRef.collection('settings').doc('appData').set(docSnap.data(), { merge: true });
+        var oldSnap = snaps[0];
+        var currentSnap = snaps[1];
+        if (oldSnap.exists) {
+            var oldData = oldSnap.data() || {};
+            var curData = currentSnap.exists ? (currentSnap.data() || {}) : getDefaultSettings();
+            var mergedPatch = {
+                categories: mergeUniqueStrings(curData.categories, oldData.categories),
+                sources: mergeUniqueStrings(curData.sources, oldData.sources),
+                wallets: mergeUniqueWallets(curData.wallets, oldData.wallets)
+            };
+            return targetSettingsRef.set(mergedPatch, { merge: true });
         }
         return Promise.resolve();
     }).then(function() {
@@ -237,7 +299,7 @@ function migrateOldData() {
         var batchPromises = [];
         snapshot.forEach(function(doc) {
             var newDocRef = userDocRef.collection('transactions').doc(doc.id);
-            batch.set(newDocRef, doc.data());
+            batch.set(newDocRef, doc.data(), { merge: true });
             batchCount++;
             migratedTransactions++;
             if (batchCount >= 450) {
@@ -251,13 +313,16 @@ function migrateOldData() {
     }).then(function() {
         if (!isSessionCurrent(migrationSession)) return;
         isMigrating = false;
-        alert('Di chuyển dữ liệu thành công! Đã sao chép ' + migratedTransactions + ' giao dịch.');
-        if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
+        if (typeof showAppToast === 'function') {
+            showAppToast('Đã sao chép thành công ' + migratedTransactions + ' giao dịch!', 'success');
+        }
     }).catch(function(error) {
         if (!isSessionCurrent(migrationSession)) return;
         isMigrating = false;
         console.error('Lỗi khi di chuyển dữ liệu:', error);
-        alert('Có lỗi xảy ra khi di chuyển dữ liệu: ' + error.message);
+        if (typeof showAppToast === 'function') {
+            showAppToast('Lỗi khi di chuyển dữ liệu: ' + error.message, 'error');
+        }
     });
 }
 
@@ -289,14 +354,18 @@ document.addEventListener('DOMContentLoaded', function() {
     if (forgotPasswordLink) {
         forgotPasswordLink.addEventListener('click', function(e) {
             e.preventDefault();
-            var email = document.getElementById('login-email').value.trim();
+            var emailInput = document.getElementById('login-email');
+            var email = emailInput ? emailInput.value.trim() : '';
             if (!email) {
-                email = prompt('Nhập email của bạn để nhận link đặt lại mật khẩu:');
+                if (emailInput && typeof emailInput.focus === 'function') emailInput.focus();
+                showAuthError('Vui lòng nhập địa chỉ Email vào ô Email phía trên rồi bấm "Quên mật khẩu?".');
+                return;
             }
-            if (!email || !email.includes('@')) {
+            if (!email.includes('@')) {
                 showAuthError('Vui lòng nhập email hợp lệ!');
                 return;
             }
+            forgotPasswordLink.style.pointerEvents = 'none';
             auth.sendPasswordResetEmail(email)
                 .then(function() {
                     showAuthSuccess('Đã gửi email đặt lại mật khẩu đến ' + email + '. Vui lòng kiểm tra cả thư mục Spam.');
@@ -310,6 +379,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     } else {
                         showAuthError('Lỗi: ' + error.message);
                     }
+                })
+                .finally(function() {
+                    forgotPasswordLink.style.pointerEvents = '';
                 });
         });
     }
@@ -317,6 +389,9 @@ document.addEventListener('DOMContentLoaded', function() {
     if (loginForm) {
         loginForm.addEventListener('submit', function(e) {
             e.preventDefault();
+            var submitBtn = document.getElementById('login-submit-btn');
+            if (submitBtn && submitBtn.disabled) return;
+
             var email = document.getElementById('login-email').value.trim();
             var password = document.getElementById('login-password').value;
             var rememberCheckbox = document.getElementById('remember-me');
@@ -330,6 +405,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 ? firebase.auth.Auth.Persistence.LOCAL
                 : firebase.auth.Auth.Persistence.SESSION;
 
+            setAuthButtonBusy(submitBtn, true, 'Đang đăng nhập...', 'Đăng nhập');
             auth.setPersistence(persistence)
                 .then(function() {
                     return auth.signInWithEmailAndPassword(email, password);
@@ -350,6 +426,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     } else {
                         showAuthError('Lỗi đăng nhập: ' + error.message);
                     }
+                })
+                .finally(function() {
+                    setAuthButtonBusy(submitBtn, false, 'Đang đăng nhập...', 'Đăng nhập');
                 });
         });
     }
@@ -357,6 +436,9 @@ document.addEventListener('DOMContentLoaded', function() {
     if (registerForm) {
         registerForm.addEventListener('submit', function(e) {
             e.preventDefault();
+            var submitBtn = document.getElementById('register-submit-btn');
+            if (submitBtn && submitBtn.disabled) return;
+
             var displayName = document.getElementById('register-name').value.trim();
             var email = document.getElementById('register-email').value.trim();
             var password = document.getElementById('register-password').value;
@@ -379,6 +461,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 return;
             }
 
+            setAuthButtonBusy(submitBtn, true, 'Đang tạo tài khoản...', 'Tạo tài khoản');
             auth.createUserWithEmailAndPassword(email, password)
                 .then(function(userCredential) {
                     return userCredential.user.updateProfile({ displayName: displayName })
@@ -399,6 +482,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     } else {
                         showAuthError('Lỗi đăng ký: ' + error.message);
                     }
+                })
+                .finally(function() {
+                    setAuthButtonBusy(submitBtn, false, 'Đang tạo tài khoản...', 'Tạo tài khoản');
                 });
         });
     }
@@ -410,7 +496,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (confirm('Bạn có chắc muốn đăng xuất?')) {
                 auth.signOut().catch(function(error) {
                     console.error('Lỗi khi đăng xuất:', error);
-                    alert('Lỗi khi đăng xuất! Vui lòng thử lại.');
+                    if (typeof showAppToast === 'function') showAppToast('Lỗi khi đăng xuất! Vui lòng thử lại.', 'error');
                 });
             }
         });
@@ -451,8 +537,11 @@ function handleAuthStateChanged(user) {
         var popEmail = document.getElementById('account-popover-email');
         if (popEmail) popEmail.textContent = user.email || '';
 
+        var migrateBlock = document.getElementById('legacy-migrate-block');
+        if (migrateBlock) migrateBlock.hidden = !isLegacyMigrationAllowed(user);
+
         initializeApp();
-        if (typeof showLoveToast === 'function') {
+        if (typeof showLoveToast === 'function' && typeof isLoveToastEnabled === 'function' && isLoveToastEnabled()) {
             setTimeout(function() {
                 if (currentUser && currentUser.uid === nextUid) showLoveToast();
             }, 900);
@@ -479,7 +568,7 @@ if (document.readyState === 'loading') {
 var appInitialized = false;
 var appEventsBound = false;
 
-function switchAppView(viewName) {
+function switchAppView(viewName, syncMonthPrefix) {
     if (!viewName) return;
     activeView = viewName;
     document.querySelectorAll('[data-view-panel]').forEach(function(panel) {
@@ -493,9 +582,17 @@ function switchAppView(viewName) {
         if (isActive) btn.setAttribute('aria-current', 'page');
         else btn.removeAttribute('aria-current');
     });
-    if (viewName === 'reports' && reportsDirty && typeof renderReports === 'function') {
-        reportsDirty = false;
-        renderReports();
+    if (viewName === 'reports') {
+        if (syncMonthPrefix && typeof reportState !== 'undefined' && reportState) {
+            reportState.period = 'month';
+            reportState.month = syncMonthPrefix;
+            reportState.page = 1;
+            reportsDirty = true;
+        }
+        if (reportsDirty && typeof renderReports === 'function') {
+            reportsDirty = false;
+            renderReports();
+        }
     }
 }
 
@@ -505,7 +602,10 @@ function resetSessionState() {
     transactions = [];
     categories = [];
     sources = [];
+    members = [];
     wallets = [];
+    budgets = {};
+    recurringTemplates = [];
     currentWallet = '';
     selectedDate = null;
     currentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -528,13 +628,15 @@ function resetSessionState() {
         if (typeof hideAppModal === 'function') hideAppModal(modal.id, false);
         else modal.style.display = 'none';
     });
-    ['wallet-tabs', 'wallet', 'category', 'source', 'category-list', 'source-list',
+    ['wallet-tabs', 'wallet', 'to-wallet', 'category', 'source', 'member',
+        'category-list', 'source-list', 'member-list', 'recurring-list', 'recurring-due-chips',
         'transaction-list', 'selected-date-summary', 'selected-date-text',
-        'edit-category', 'edit-source', 'calendar-month-summary'].forEach(function(id) {
+        'edit-wallet', 'edit-to-wallet', 'edit-category', 'edit-source', 'edit-member',
+        'calendar-month-summary', 'description-suggestions'].forEach(function(id) {
         var element = document.getElementById(id);
         if (element) element.replaceChildren();
     });
-    ['edit-wallet-id', 'edit-transaction-id'].forEach(function(id) {
+    ['edit-wallet-id', 'edit-transaction-id', 'delete-wallet-id', 'rename-setting-old'].forEach(function(id) {
         var element = document.getElementById(id);
         if (element) element.value = '';
     });
@@ -550,10 +652,18 @@ function resetSessionState() {
     if (walletSection) walletSection.classList.remove('is-managing');
     var walletDrawer = document.getElementById('wallet-management-drawer');
     if (walletDrawer) walletDrawer.hidden = true;
+    var orphanBanner = document.getElementById('orphan-transactions-banner');
+    if (orphanBanner) orphanBanner.hidden = true;
+    var recurringBar = document.getElementById('recurring-due-bar');
+    if (recurringBar) recurringBar.hidden = true;
+    var quickBudgetForm = document.getElementById('quick-budget-form');
+    if (quickBudgetForm) quickBudgetForm.hidden = true;
     var toggleManageBtn = document.getElementById('toggle-wallet-manage');
     if (toggleManageBtn && typeof toggleManageBtn.setAttribute === 'function') {
         toggleManageBtn.setAttribute('aria-expanded', 'false');
     }
+    var migrateBlock = document.getElementById('legacy-migrate-block');
+    if (migrateBlock) migrateBlock.hidden = true;
     calculateSummary();
     renderCalendar();
 }
@@ -587,11 +697,16 @@ function updateAppReadiness() {
         });
     });
 
-    // Handle PWA shortcut ?action=add-expense once ready
+    // Handle PWA shortcuts (?action=add-expense, ?action=add-income, ?action=reports)
     if (ready && !pendingShortcutHandled && typeof window !== 'undefined' && window.location && window.location.search) {
         pendingShortcutHandled = true;
-        if (window.location.search.indexOf('action=add-expense') !== -1) {
-            openAddTransactionModal();
+        var qs = window.location.search;
+        if (qs.indexOf('action=add-expense') !== -1) {
+            openAddTransactionModal(null, 'expense');
+        } else if (qs.indexOf('action=add-income') !== -1) {
+            openAddTransactionModal(null, 'income');
+        } else if (qs.indexOf('action=reports') !== -1) {
+            switchAppView('reports');
         }
     }
 }
@@ -603,6 +718,7 @@ function initializeApp() {
     setupRealtimeListeners();
     renderCalendar();
     initDatePicker();
+    if (typeof initRecurringDayPicker === 'function') initRecurringDayPicker();
 
     if (!appEventsBound) {
         appEventsBound = true;
@@ -647,9 +763,13 @@ function initializeApp() {
             });
         });
 
+        // Sync viewed calendar month when jumping from Overview to Reports!
         var goReportsBtn = document.getElementById('go-to-reports-btn');
         if (goReportsBtn) {
-            goReportsBtn.addEventListener('click', function() { switchAppView('reports'); });
+            goReportsBtn.addEventListener('click', function() {
+                var viewedMonth = currentMonth.getFullYear() + '-' + String(currentMonth.getMonth() + 1).padStart(2, '0');
+                switchAppView('reports', viewedMonth);
+            });
         }
 
         // Quick add buttons
@@ -731,7 +851,10 @@ function getUserSettingsDoc() {
 let transactions = [];
 let categories = [];
 let sources = [];
+let members = [];
 let wallets = [];
+let budgets = {};
+let recurringTemplates = [];
 let currentWallet = '';
 
 let selectedDate = null;
@@ -773,8 +896,11 @@ function initDatePicker() {
     updateDaysInMonth();
     daySelect.value = today.getDate();
 
-    monthSelect.addEventListener('change', updateDaysInMonth);
-    yearSelect.addEventListener('change', updateDaysInMonth);
+    if (!monthSelect.dataset.boundDays) {
+        monthSelect.dataset.boundDays = 'true';
+        monthSelect.addEventListener('change', updateDaysInMonth);
+        yearSelect.addEventListener('change', updateDaysInMonth);
+    }
 }
 
 function updateDaysInMonth() {
@@ -820,12 +946,106 @@ function setSelectedDate(dateStr) {
     }
 }
 
+var INCOME_CATEGORY_HINTS = ['lương', 'thu nhập', 'thưởng', 'lãi', 'trợ cấp', 'bán hàng'];
+
+function pickSmartCategoryForType(typeValue, currentCat) {
+    if (!Array.isArray(categories) || !categories.length) return currentCat || '';
+    var savedForType = safeStorageGet('last_category_' + typeValue);
+    if (savedForType && categories.includes(savedForType)) return savedForType;
+
+    if (typeValue === 'income') {
+        var incMatch = categories.find(function(cat) {
+            var low = String(cat).toLocaleLowerCase('vi');
+            return INCOME_CATEGORY_HINTS.some(function(h) { return low.indexOf(h) !== -1; });
+        });
+        return incMatch || currentCat || categories[0];
+    }
+    var expMatch = categories.find(function(cat) {
+        var low = String(cat).toLocaleLowerCase('vi');
+        return !INCOME_CATEGORY_HINTS.some(function(h) { return low.indexOf(h) !== -1; });
+    });
+    return expMatch || currentCat || categories[0];
+}
+
+function syncTransactionTypeFields(prefix) {
+    var isEdit = prefix === 'edit';
+    var typeEl = document.getElementById(isEdit ? 'edit-type' : 'type');
+    if (!typeEl) return;
+    var typeVal = typeEl.value || 'expense';
+    var isTransfer = typeVal === 'transfer';
+
+    var toWalletGroup = document.getElementById(isEdit ? 'edit-to-wallet-group' : 'to-wallet-group');
+    var toWalletSelect = document.getElementById(isEdit ? 'edit-to-wallet' : 'to-wallet');
+    var catGroup = document.getElementById(isEdit ? 'edit-category-group' : 'add-category-group');
+    var catSelectEl = document.getElementById(isEdit ? 'edit-category' : 'category');
+    var walletLabel = document.getElementById(isEdit ? 'edit-wallet-label' : 'add-wallet-label');
+    var fromWalletEl = document.getElementById(isEdit ? 'edit-wallet' : 'wallet');
+
+    if (toWalletGroup) toWalletGroup.hidden = !isTransfer;
+    if (toWalletSelect) {
+        toWalletSelect.required = isTransfer;
+        if (isTransfer && fromWalletEl && toWalletSelect.value === fromWalletEl.value) {
+            var alt = wallets.find(function(w) { return w.id !== fromWalletEl.value; });
+            if (alt) toWalletSelect.value = alt.id;
+        }
+    }
+    if (catGroup) catGroup.hidden = isTransfer;
+    if (catSelectEl) {
+        if (isTransfer) {
+            catSelectEl.required = false;
+        } else if (!isEdit) {
+            catSelectEl.required = true;
+            var suggested = pickSmartCategoryForType(typeVal, catSelectEl.value);
+            if (suggested && Array.from(catSelectEl.options).some(function(o) { return o.value === suggested; })) {
+                catSelectEl.value = suggested;
+            }
+        }
+    }
+    if (walletLabel) {
+        walletLabel.textContent = isTransfer ? 'Từ ví chuyển' : 'Ví chi tiêu';
+    }
+}
+
 function syncSegmentToSelect(selectId) {
     var select = document.getElementById(selectId);
     var segment = document.querySelector('.type-segment[data-sync-select="' + selectId + '"]');
     if (!select || !segment) return;
     segment.querySelectorAll('.type-segment-btn').forEach(function(btn) {
         btn.classList.toggle('active', btn.getAttribute('data-value') === select.value);
+    });
+    syncTransactionTypeFields(selectId === 'edit-type' ? 'edit' : 'add');
+}
+
+function renderQuickAmountChips(containerId, currency) {
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var presets = currency === 'VND'
+        ? [
+            { label: '+20k', add: 20000 },
+            { label: '+50k', add: 50000 },
+            { label: '+100k', add: 100000 },
+            { label: '+500k', add: 500000 },
+            { label: '×1000', mul: 1000 },
+            { label: 'C', clear: true }
+        ]
+        : [
+            { label: '+1k', add: 1000 },
+            { label: '+5k', add: 5000 },
+            { label: '+10k', add: 10000 },
+            { label: '+50k', add: 50000 },
+            { label: '×1000', mul: 1000 },
+            { label: 'C', clear: true }
+        ];
+    container.replaceChildren();
+    presets.forEach(function(item) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quick-amt-chip' + (item.clear ? ' is-clear' : '');
+        btn.textContent = item.label;
+        if (item.add) btn.dataset.amtAdd = String(item.add);
+        if (item.mul) btn.dataset.amtMul = String(item.mul);
+        if (item.clear) btn.dataset.amtClear = 'true';
+        container.appendChild(btn);
     });
 }
 
@@ -842,28 +1062,74 @@ function updateAmountPreview(amountId, currencyId, previewId) {
     }
 }
 
+var descriptionLookupMap = new Map();
+
+function refreshDescriptionSuggestions() {
+    var datalist = document.getElementById('description-suggestions');
+    if (!datalist || !Array.isArray(transactions)) return;
+    descriptionLookupMap.clear();
+    var counts = new Map();
+
+    transactions.forEach(function(t) {
+        var desc = String(t.description || '').trim();
+        if (!desc || desc.length < 2) return;
+        var key = desc.toLocaleLowerCase('vi');
+        counts.set(key, { text: desc, count: (counts.has(key) ? counts.get(key).count : 0) + 1 });
+        if (!descriptionLookupMap.has(key)) {
+            descriptionLookupMap.set(key, {
+                category: t.category || '',
+                source: t.source || '',
+                currency: t.currency || 'KRW'
+            });
+        }
+    });
+
+    var sorted = Array.from(counts.values())
+        .sort(function(a, b) { return b.count - a.count; })
+        .slice(0, 30);
+
+    datalist.replaceChildren();
+    sorted.forEach(function(entry) {
+        var opt = document.createElement('option');
+        opt.value = entry.text;
+        datalist.appendChild(opt);
+    });
+}
+
 function setupEnhancedFormControls() {
-    // Segmented Chi tiêu / Thu nhập controls
+    // Segmented Chi tiêu / Thu nhập / Chuyển ví controls
     document.querySelectorAll('.type-segment').forEach(function(segment) {
         var selectId = segment.getAttribute('data-sync-select');
         segment.querySelectorAll('.type-segment-btn').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var select = document.getElementById(selectId);
                 if (!select) return;
+                if (selectId === 'type' || selectId === 'edit-type') {
+                    if (this.getAttribute('data-value') === 'transfer' && wallets.length < 2) {
+                        if (typeof showAppToast === 'function') {
+                            showAppToast('Cần có ít nhất 2 ví để chuyển tiền qua lại!', 'error');
+                        }
+                        return;
+                    }
+                }
                 select.value = this.getAttribute('data-value');
                 syncSegmentToSelect(selectId);
             });
         });
     });
 
-    // Live formatted amount preview
+    // Live formatted amount preview + currency-aware quick chips
     var addAmount = document.getElementById('amount');
     var addCurrency = document.getElementById('currency');
     if (addAmount) {
         addAmount.addEventListener('input', function() { updateAmountPreview('amount', 'currency', 'add-amount-preview'); });
     }
     if (addCurrency) {
-        addCurrency.addEventListener('change', function() { updateAmountPreview('amount', 'currency', 'add-amount-preview'); });
+        addCurrency.addEventListener('change', function() {
+            renderQuickAmountChips('add-quick-chips', this.value);
+            updateAmountPreview('amount', 'currency', 'add-amount-preview');
+        });
+        renderQuickAmountChips('add-quick-chips', addCurrency.value);
     }
 
     var editAmount = document.getElementById('edit-amount');
@@ -872,28 +1138,77 @@ function setupEnhancedFormControls() {
         editAmount.addEventListener('input', function() { updateAmountPreview('edit-amount', 'edit-currency', 'edit-amount-preview'); });
     }
     if (editCurrency) {
-        editCurrency.addEventListener('change', function() { updateAmountPreview('edit-amount', 'edit-currency', 'edit-amount-preview'); });
+        editCurrency.addEventListener('change', function() {
+            renderQuickAmountChips('edit-quick-chips', this.value);
+            updateAmountPreview('edit-amount', 'edit-currency', 'edit-amount-preview');
+        });
+        renderQuickAmountChips('edit-quick-chips', editCurrency.value);
     }
 
-    // Quick amount chips in Add modal
-    document.querySelectorAll('.quick-amt-chip').forEach(function(chip) {
-        chip.addEventListener('click', function() {
-            var input = document.getElementById('amount');
+    // Event delegation for quick amount chips in both Add & Edit modals
+    ['add-quick-chips', 'edit-quick-chips'].forEach(function(containerId) {
+        var chipContainer = document.getElementById(containerId);
+        if (!chipContainer) return;
+        chipContainer.addEventListener('click', function(e) {
+            var chip = e.target && typeof e.target.closest === 'function' ? e.target.closest('.quick-amt-chip') : null;
+            if (!chip) return;
+            var amountId = chipContainer.getAttribute('data-target-amount');
+            var currencyId = chipContainer.getAttribute('data-target-currency');
+            var previewId = chipContainer.getAttribute('data-target-preview');
+            var input = document.getElementById(amountId);
             if (!input || input.disabled) return;
-            var current = parseFloat(input.value) || 0;
-            var addVal = parseFloat(this.getAttribute('data-amt-add'));
-            var mulVal = parseFloat(this.getAttribute('data-amt-mul'));
-            if (Number.isFinite(addVal)) {
-                input.value = current + addVal;
-            } else if (Number.isFinite(mulVal) && current > 0) {
-                input.value = current * mulVal;
+            var isClear = (chip.dataset && chip.dataset.amtClear === 'true') || (typeof chip.getAttribute === 'function' && chip.getAttribute('data-amt-clear') === 'true');
+            if (isClear) {
+                input.value = '';
+            } else {
+                var current = parseFloat(input.value) || 0;
+                var rawAdd = (chip.dataset && chip.dataset.amtAdd) || (typeof chip.getAttribute === 'function' && chip.getAttribute('data-amt-add'));
+                var rawMul = (chip.dataset && chip.dataset.amtMul) || (typeof chip.getAttribute === 'function' && chip.getAttribute('data-amt-mul'));
+                var addVal = parseFloat(rawAdd);
+                var mulVal = parseFloat(rawMul);
+                if (Number.isFinite(addVal)) {
+                    input.value = current + addVal;
+                } else if (Number.isFinite(mulVal) && current > 0) {
+                    input.value = current * mulVal;
+                }
             }
-            updateAmountPreview('amount', 'currency', 'add-amount-preview');
+            updateAmountPreview(amountId, currencyId, previewId);
             if (!(typeof isTouchViewport === 'function' && isTouchViewport())) {
                 input.focus({ preventScroll: true });
             }
         });
     });
+
+    // Wallet change in Add modal remembers that wallet's preferred currency
+    var addWalletSel = document.getElementById('wallet');
+    if (addWalletSel) {
+        addWalletSel.addEventListener('change', function() {
+            applyRememberedWalletCurrency(this.value);
+            syncTransactionTypeFields('add');
+        });
+    }
+    var editWalletSel = document.getElementById('edit-wallet');
+    if (editWalletSel) {
+        editWalletSel.addEventListener('change', function() {
+            syncTransactionTypeFields('edit');
+        });
+    }
+
+    // Smart description auto-fill for Category & Source in Add modal
+    var addDescInput = document.getElementById('description');
+    if (addDescInput) {
+        addDescInput.addEventListener('change', function() {
+            var key = String(this.value || '').trim().toLocaleLowerCase('vi');
+            var match = descriptionLookupMap.get(key);
+            if (!match) return;
+            if (match.category && categorySelect && categories.includes(match.category)) {
+                categorySelect.value = match.category;
+            }
+            if (match.source && sourceSelect && sources.includes(match.source)) {
+                sourceSelect.value = match.source;
+            }
+        });
+    }
 
     // Quick emoji chips for wallet icon
     document.querySelectorAll('.emoji-chip').forEach(function(chip) {
@@ -907,39 +1222,86 @@ function setupEnhancedFormControls() {
     });
 }
 
+function applyRememberedWalletCurrency(walletId) {
+    var savedCur = safeStorageGet('wallet_currency_' + walletId);
+    var curEl = document.getElementById('currency');
+    if (curEl && (savedCur === 'KRW' || savedCur === 'VND')) {
+        curEl.value = savedCur;
+        renderQuickAmountChips('add-quick-chips', savedCur);
+        updateAmountPreview('amount', 'currency', 'add-amount-preview');
+    }
+}
+
 function setupEventListeners() {
     var addTxForm = document.getElementById('add-transaction-form');
     var addCatForm = document.getElementById('add-category-form');
     var addSrcForm = document.getElementById('add-source-form');
+    var addMemberForm = document.getElementById('add-member-form');
     var addWalletForm = document.getElementById('add-wallet-form');
     var editWalletForm = document.getElementById('edit-wallet-form');
+    var deleteWalletForm = document.getElementById('delete-wallet-form');
+    var renameSettingForm = document.getElementById('rename-setting-form');
     var editTxForm = document.getElementById('edit-transaction-form');
+    var quickBudgetForm = document.getElementById('quick-budget-form');
+    var addRecurringForm = document.getElementById('add-recurring-form');
 
     if (addTxForm) addTxForm.addEventListener('submit', handleAddTransaction);
     if (addCatForm) addCatForm.addEventListener('submit', handleAddCategory);
     if (addSrcForm) addSrcForm.addEventListener('submit', handleAddSource);
+    if (addMemberForm) addMemberForm.addEventListener('submit', function(e) { if (typeof handleAddMember === 'function') handleAddMember(e); });
     if (addWalletForm) addWalletForm.addEventListener('submit', handleAddWallet);
     if (editWalletForm) editWalletForm.addEventListener('submit', handleEditWallet);
+    if (deleteWalletForm) deleteWalletForm.addEventListener('submit', function(e) { if (typeof handleConfirmDeleteWallet === 'function') handleConfirmDeleteWallet(e); });
+    if (renameSettingForm) renameSettingForm.addEventListener('submit', function(e) { if (typeof handleRenameSettingSubmit === 'function') handleRenameSettingSubmit(e); });
     if (editTxForm) editTxForm.addEventListener('submit', handleEditTransaction);
+    if (quickBudgetForm) quickBudgetForm.addEventListener('submit', function(e) { if (typeof handleSaveQuickBudget === 'function') handleSaveQuickBudget(e); });
+    if (addRecurringForm) addRecurringForm.addEventListener('submit', function(e) { if (typeof handleAddRecurringTemplate === 'function') handleAddRecurringTemplate(e); });
 
-    var editWalletModal = document.getElementById('edit-wallet-modal');
-    if (editWalletModal) {
-        editWalletModal.addEventListener('click', function(e) {
-            if (e.target === this) closeEditWalletModal();
+    var toggleBudgetBtn = document.getElementById('toggle-quick-budget-btn');
+    var cancelBudgetBtn = document.getElementById('cancel-quick-budget-btn');
+    if (toggleBudgetBtn && quickBudgetForm) {
+        toggleBudgetBtn.addEventListener('click', function() {
+            var nextHidden = !quickBudgetForm.hidden;
+            quickBudgetForm.hidden = nextHidden;
+            if (!nextHidden) {
+                var wBudget = budgets && budgets[currentWallet];
+                var curSel = document.getElementById('quick-budget-currency');
+                var amtInp = document.getElementById('quick-budget-amount');
+                if (curSel) curSel.value = (wBudget && wBudget.currency) || safeStorageGet('wallet_currency_' + currentWallet) || 'KRW';
+                if (amtInp) amtInp.value = (wBudget && wBudget.amount > 0) ? wBudget.amount : '';
+            }
         });
     }
-    var editTxModal = document.getElementById('edit-transaction-modal');
-    if (editTxModal) {
-        editTxModal.addEventListener('click', function(e) {
-            if (e.target === this) closeEditTransactionModal();
-        });
+    if (cancelBudgetBtn && quickBudgetForm) {
+        cancelBudgetBtn.addEventListener('click', function() { quickBudgetForm.hidden = true; });
     }
-    var addTxModal = document.getElementById('add-transaction-modal');
-    if (addTxModal) {
-        addTxModal.addEventListener('click', function(e) {
-            if (e.target === this) closeAddTransactionModal();
-        });
+
+    var rescueOrphanBtn = document.getElementById('rescue-orphan-btn');
+    if (rescueOrphanBtn) {
+        rescueOrphanBtn.addEventListener('click', function() { if (typeof rescueOrphanTransactions === 'function') rescueOrphanTransactions(); });
     }
+
+    var exportJsonBtn = document.getElementById('export-json-btn');
+    var exportAllCsvBtn = document.getElementById('export-all-csv-btn');
+    var importJsonBtn = document.getElementById('import-json-btn');
+    var importJsonInput = document.getElementById('import-json-input');
+    if (exportJsonBtn) exportJsonBtn.addEventListener('click', function() { if (typeof exportFullBackupJSON === 'function') exportFullBackupJSON(); });
+    if (exportAllCsvBtn) exportAllCsvBtn.addEventListener('click', function() {
+        if (typeof exportAllWalletsCSV === 'function') exportAllWalletsCSV();
+    });
+    if (importJsonBtn && importJsonInput) {
+        importJsonBtn.addEventListener('click', function() { importJsonInput.click(); });
+        importJsonInput.addEventListener('change', function(e) { if (typeof handleImportBackupJSON === 'function') handleImportBackupJSON(e); });
+    }
+
+    ['edit-wallet-modal', 'delete-wallet-modal', 'rename-setting-modal', 'edit-transaction-modal', 'add-transaction-modal'].forEach(function(modalId) {
+        var modalEl = document.getElementById(modalId);
+        if (modalEl) {
+            modalEl.addEventListener('click', function(e) {
+                if (e.target === this && typeof hideAppModal === 'function') hideAppModal(modalId);
+            });
+        }
+    });
 }
 
 // === FAB BUTTON ===
@@ -950,10 +1312,16 @@ function setupFabButton() {
 }
 
 // === ADD TRANSACTION MODAL ===
-function openAddTransactionModal(prefillDate) {
+function openAddTransactionModal(prefillDate, prefillType) {
     var wSelect = document.getElementById('wallet');
     if (wSelect && currentWallet) {
         wSelect.value = currentWallet;
+    }
+    applyRememberedWalletCurrency(currentWallet);
+
+    var typeSelect = document.getElementById('type');
+    if (typeSelect) {
+        typeSelect.value = prefillType || 'expense';
     }
     if (typeof prefillDate === 'string' && prefillDate && typeof setSelectedDate === 'function') {
         setSelectedDate(prefillDate);
@@ -976,7 +1344,7 @@ function closeAddTransactionModal() {
 window.closeAddTransactionModal = closeAddTransactionModal;
 window.openAddTransactionModal = openAddTransactionModal;
 
-// --- 5. HÀM LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC ---
+// --- 5. HÀM LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC (INCREMENTAL DOCCHANGES) ---
 var transactionsUnsubscribe = null;
 var settingsUnsubscribe = null;
 
@@ -986,6 +1354,8 @@ function scheduleRender() {
     _renderScheduled = true;
     var runner = function() {
         _renderScheduled = false;
+        if (typeof refreshDescriptionSuggestions === 'function') refreshDescriptionSuggestions();
+        if (typeof updateOrphanTransactionsBanner === 'function') updateOrphanTransactionsBanner();
         calculateSummary();
         renderCalendar();
         if (selectedDate) {
@@ -1016,17 +1386,33 @@ function setupRealtimeListeners() {
     var transactionsCol = userDoc.collection('transactions');
     var settingsDoc = userDoc.collection('settings').doc('appData');
     var creatingSettings = false;
+    var txById = new Map();
 
     transactionsUnsubscribe = transactionsCol.onSnapshot(function(snapshot) {
         if (!isSessionCurrent(token)) return;
-        transactions = [];
-        snapshot.forEach(function(doc) {
-            var data = doc.data();
-            if (data.wallet === undefined || data.wallet === null) {
-                data.wallet = 'chung';
-            }
-            transactions.push({ ...data, id: doc.id });
-        });
+        if (typeof snapshot.docChanges === 'function') {
+            snapshot.docChanges().forEach(function(change) {
+                var doc = change.doc;
+                if (!doc) return;
+                if (change.type === 'removed') {
+                    txById.delete(doc.id);
+                } else {
+                    var d = doc.data();
+                    if (d.wallet === undefined || d.wallet === null) d.wallet = 'chung';
+                    txById.set(doc.id, { ...d, id: doc.id });
+                }
+            });
+            transactions = Array.from(txById.values());
+        } else {
+            transactions = [];
+            snapshot.forEach(function(doc) {
+                var data = doc.data();
+                if (data.wallet === undefined || data.wallet === null) {
+                    data.wallet = 'chung';
+                }
+                transactions.push({ ...data, id: doc.id });
+            });
+        }
         transactionsReady = true;
         if (settingsReady) dataLoadError = '';
         updateAppReadiness();
@@ -1045,9 +1431,13 @@ function setupRealtimeListeners() {
             var data = docSnap.data();
             categories = Array.isArray(data.categories) ? data.categories : [];
             sources = Array.isArray(data.sources) ? data.sources : [];
-            wallets = Array.isArray(data.wallets) ? data.wallets : [
+            members = Array.isArray(data.members) ? data.members : ["Chung", "Vợ", "Chồng"];
+            wallets = Array.isArray(data.wallets) && data.wallets.length ? data.wallets : [
                 { id: 'chung', icon: '🏠', name: 'Ví Chung' }
             ];
+            budgets = (data.budgets && typeof data.budgets === 'object') ? data.budgets : {};
+            recurringTemplates = Array.isArray(data.recurring) ? data.recurring : [];
+
             if (!wallets.some(function(wallet) { return wallet.id === currentWallet; })) {
                 currentWallet = wallets.length ? wallets[0].id : '';
             }
@@ -1059,6 +1449,7 @@ function setupRealtimeListeners() {
             renderTags();
             renderWalletTabs();
             renderWalletSelect();
+            if (typeof renderRecurringSettingsList === 'function') renderRecurringSettingsList();
             if (categorySelect && categories.includes(previousCategory)) categorySelect.value = previousCategory;
             if (sourceSelect && sources.includes(previousSource)) sourceSelect.value = previousSource;
             if (walletSelect && currentWallet === walletBeforeRender && wallets.some(function(wallet) { return wallet.id === previousWallet; })) {
@@ -1149,11 +1540,27 @@ function renderWalletTabs() {
 }
 
 function renderWalletSelect() {
-    walletSelect.replaceChildren();
-    wallets.forEach(function(wallet) {
-        walletSelect.add(new Option(wallet.icon + ' ' + wallet.name, wallet.id));
-    });
-    walletSelect.value = currentWallet;
+    if (walletSelect) {
+        walletSelect.replaceChildren();
+        wallets.forEach(function(wallet) {
+            walletSelect.add(new Option(wallet.icon + ' ' + wallet.name, wallet.id));
+        });
+        walletSelect.value = currentWallet;
+    }
+    var toWalletSelect = document.getElementById('to-wallet');
+    if (toWalletSelect) {
+        var prevTo = toWalletSelect.value;
+        toWalletSelect.replaceChildren();
+        wallets.forEach(function(wallet) {
+            toWalletSelect.add(new Option(wallet.icon + ' ' + wallet.name, wallet.id));
+        });
+        var fallbackTo = wallets.find(function(w) { return w.id !== currentWallet; });
+        if (prevTo && wallets.some(function(w) { return w.id === prevTo; })) {
+            toWalletSelect.value = prevTo;
+        } else if (fallbackTo) {
+            toWalletSelect.value = fallbackTo.id;
+        }
+    }
 }
 
 function selectWallet(walletId) {
@@ -1169,8 +1576,10 @@ function selectWallet(walletId) {
         item.classList.toggle('active', item.dataset.wallet === walletId);
     });
 
-    walletSelect.value = walletId;
+    if (walletSelect) walletSelect.value = walletId;
     updateCurrentWalletDisplay();
+    var quickBudgetForm = document.getElementById('quick-budget-form');
+    if (quickBudgetForm) quickBudgetForm.hidden = true;
 
     calculateSummary();
     renderCalendar();
@@ -1217,27 +1626,141 @@ async function handleAddWallet(e) {
     });
 }
 
-async function deleteWallet(walletId) {
+function getOrphanTransactions() {
+    if (!Array.isArray(transactions) || !Array.isArray(wallets) || !wallets.length) return [];
+    var validIds = new Set(wallets.map(function(w) { return w.id; }));
+    return transactions.filter(function(t) { return !validIds.has(t.wallet); });
+}
+
+function updateOrphanTransactionsBanner() {
+    var banner = document.getElementById('orphan-transactions-banner');
+    var textEl = document.getElementById('orphan-transactions-text');
+    if (!banner || !textEl) return;
+    if (!settingsReady || !transactionsReady) {
+        banner.hidden = true;
+        return;
+    }
+    var orphans = getOrphanTransactions();
+    if (!orphans.length) {
+        banner.hidden = true;
+        return;
+    }
+    banner.hidden = false;
+    textEl.textContent = 'Phát hiện ' + orphans.length + ' giao dịch thuộc ví cũ đã xóa.';
+}
+
+async function rescueOrphanTransactions() {
+    if (!currentWallet || typeof batchUpdateTransactionsField !== 'function') return;
+    var validIds = new Set(wallets.map(function(w) { return w.id; }));
+    var moved = await batchUpdateTransactionsField(
+        function(tx) { return !validIds.has(tx.wallet); },
+        function() { return { wallet: currentWallet }; }
+    );
+    if (moved > 0 && typeof showAppToast === 'function') {
+        showAppToast('Đã khôi phục ' + moved + ' giao dịch về ' + getWalletName(currentWallet) + '.', 'success');
+    }
+}
+
+function deleteWallet(walletId) {
     if (wallets.length <= 1) {
-        alert('Phải có ít nhất 1 ví!');
+        if (typeof showAppToast === 'function') showAppToast('Phải có ít nhất 1 ví!', 'error');
         return;
     }
     var wallet = wallets.find(function(w) { return w.id === walletId; });
-    var walletName = wallet ? wallet.icon + ' ' + wallet.name : walletId;
-    var transactionCount = transactions.filter(function(t) { return t.wallet === walletId; }).length;
-    var confirmMsg = 'Bạn có chắc muốn xóa ví "' + walletName + '"?';
-    if (transactionCount > 0) {
-        confirmMsg += '\n\nVí này có ' + transactionCount + ' giao dịch. Các giao dịch sẽ không bị xóa nhưng sẽ không hiển thị.';
-    }
-    if (confirm(confirmMsg)) {
-        await runSettingsAction(null, function() {
-            return mutateSettings(function(data) {
-                var latest = data.wallets || [];
-                if (latest.length <= 1) throw new Error('Phải có ít nhất 1 ví.');
-                return { wallets: latest.filter(function(w) { return w.id !== walletId; }) };
-            });
+    if (!wallet) return;
+
+    var modal = document.getElementById('delete-wallet-modal');
+    if (!modal) return;
+
+    var txCount = transactions.filter(function(t) {
+        return t.wallet === walletId || (t.type === 'transfer' && t.toWallet === walletId);
+    }).length;
+
+    document.getElementById('delete-wallet-id').value = walletId;
+    var descEl = document.getElementById('delete-wallet-desc');
+    var optionsWrap = document.getElementById('delete-wallet-tx-options');
+    var targetSelect = document.getElementById('delete-wallet-target');
+
+    if (targetSelect) {
+        targetSelect.replaceChildren();
+        wallets.filter(function(w) { return w.id !== walletId; }).forEach(function(w) {
+            targetSelect.add(new Option(w.icon + ' ' + w.name, w.id));
         });
     }
+
+    if (txCount > 0) {
+        if (descEl) {
+            descEl.textContent = 'Ví "' + wallet.icon + ' ' + wallet.name + '" đang có ' + txCount + ' giao dịch. Vui lòng chọn cách xử lý dữ liệu trước khi xóa:';
+        }
+        if (optionsWrap) optionsWrap.hidden = false;
+        var moveRadio = modal.querySelector('input[name="delete-wallet-mode"][value="move"]');
+        if (moveRadio) moveRadio.checked = true;
+    } else {
+        if (descEl) {
+            descEl.textContent = 'Bạn có chắc muốn xóa ví "' + wallet.icon + ' ' + wallet.name + '"? (Ví này chưa có giao dịch nào)';
+        }
+        if (optionsWrap) optionsWrap.hidden = true;
+    }
+
+    showAppModal('delete-wallet-modal');
+}
+
+function closeDeleteWalletModal() {
+    hideAppModal('delete-wallet-modal');
+}
+
+window.closeDeleteWalletModal = closeDeleteWalletModal;
+
+async function handleConfirmDeleteWallet(e) {
+    e.preventDefault();
+    var walletId = document.getElementById('delete-wallet-id').value;
+    if (!walletId || wallets.length <= 1) return;
+
+    var optionsWrap = document.getElementById('delete-wallet-tx-options');
+    var hasTxOptions = optionsWrap && !optionsWrap.hidden;
+    var modeInput = document.querySelector('input[name="delete-wallet-mode"]:checked');
+    var mode = modeInput ? modeInput.value : 'move';
+    var targetWalletId = document.getElementById('delete-wallet-target')
+        ? document.getElementById('delete-wallet-target').value
+        : '';
+
+    await runSettingsAction(e.target, async function() {
+        if (hasTxOptions && typeof batchUpdateTransactionsField === 'function') {
+            if (mode === 'move' && targetWalletId) {
+                await batchUpdateTransactionsField(
+                    function(tx) { return tx.wallet === walletId || (tx.type === 'transfer' && tx.toWallet === walletId); },
+                    function(tx) {
+                        var nextFrom = tx.wallet === walletId ? targetWalletId : tx.wallet;
+                        var nextTo = (tx.type === 'transfer' && tx.toWallet === walletId) ? targetWalletId : tx.toWallet;
+                        // If a transfer becomes self-to-self after merging wallets, remove redundant internal transfer
+                        if (tx.type === 'transfer' && nextFrom === nextTo) return null;
+                        var patch = { wallet: nextFrom };
+                        if (tx.type === 'transfer') patch.toWallet = nextTo;
+                        return patch;
+                    }
+                );
+            } else if (mode === 'purge') {
+                await batchUpdateTransactionsField(
+                    function(tx) { return tx.wallet === walletId || (tx.type === 'transfer' && tx.toWallet === walletId); },
+                    function() { return null; }
+                );
+            }
+        }
+
+        await mutateSettings(function(data) {
+            var latest = data.wallets || [];
+            if (latest.length <= 1) throw new Error('Phải có ít nhất 1 ví.');
+            var nextBudgets = Object.assign({}, data.budgets || {});
+            delete nextBudgets[walletId];
+            return {
+                wallets: latest.filter(function(w) { return w.id !== walletId; }),
+                budgets: nextBudgets
+            };
+        });
+    }, function() {
+        closeDeleteWalletModal();
+        if (typeof showAppToast === 'function') showAppToast('Đã xóa ví thành công.', 'success');
+    });
 }
 
 function openEditWalletModal(walletId) {
@@ -1266,6 +1789,9 @@ async function handleEditWallet(e) {
             if (!latest.some(function(w) { return w.id === walletId; })) {
                 throw new Error('Ví này đã bị xóa trên thiết bị khác.');
             }
+            if (latest.some(function(w) { return w.id !== walletId && w.name.toLocaleLowerCase() === newName.toLocaleLowerCase(); })) {
+                throw new Error('Tên ví này đã tồn tại.');
+            }
             return {
                 wallets: latest.map(function(w) {
                     return w.id === walletId ? Object.assign({}, w, { icon: newIcon, name: newName }) : w;
@@ -1277,6 +1803,26 @@ async function handleEditWallet(e) {
 
 
 // --- 7. TÍNH TOÁN & HIỂN THỊ CHUNG ---
+
+function getSafeMembers() {
+    return (typeof members !== 'undefined' && Array.isArray(members)) ? members : [];
+}
+
+function getSafeBudgets() {
+    return (typeof budgets !== 'undefined' && budgets && typeof budgets === 'object') ? budgets : {};
+}
+
+function getSafeRecurring() {
+    return (typeof recurringTemplates !== 'undefined' && Array.isArray(recurringTemplates)) ? recurringTemplates : [];
+}
+
+function getWalletDisplayNameSafe(walletId) {
+    if (Array.isArray(wallets)) {
+        var found = wallets.find(function(w) { return w.id === walletId; });
+        if (found) return (found.icon ? found.icon + ' ' : '') + found.name;
+    }
+    return walletId || 'Ví khác';
+}
 
 // Cached Intl.NumberFormat instances (avoids creating thousands of objects per render!)
 var CURRENCY_FORMATTERS = {
@@ -1310,20 +1856,35 @@ function formatCompactCurrency(amount, currency) {
     return currency === 'VND' ? (text + symbol) : (symbol + text);
 }
 
-// Group financial sums accurately by currency — never adds raw KRW + VND together
-function aggregateByCurrency(items) {
+// Approximate weight in KRW ONLY for sorting mixed-currency rows (never used for summing!)
+function approximateKrwRank(krwAmount, vndAmount) {
+    return (Number(krwAmount) || 0) + ((Number(vndAmount) || 0) / 18);
+}
+
+// Group financial sums accurately by currency — handles transfers without inflating income/expense
+function aggregateByCurrency(items, contextWalletId) {
+    var activeWallet = contextWalletId !== undefined ? contextWalletId : currentWallet;
     var map = {};
     (items || []).forEach(function(t) {
         var cur = t.currency === 'VND' ? 'VND' : 'KRW';
-        if (!map[cur]) map[cur] = { income: 0, expense: 0, net: 0 };
+        if (!map[cur]) map[cur] = { income: 0, expense: 0, transferIn: 0, transferOut: 0, net: 0 };
         var amt = Number(t.amount) || 0;
-        if (t.type === 'income') map[cur].income += amt;
-        else if (t.type === 'expense') map[cur].expense += amt;
-        map[cur].net = map[cur].income - map[cur].expense;
+        if (t.type === 'income') {
+            map[cur].income += amt;
+        } else if (t.type === 'expense') {
+            map[cur].expense += amt;
+        } else if (t.type === 'transfer' && activeWallet) {
+            if (t.wallet === activeWallet && t.toWallet !== activeWallet) {
+                map[cur].transferOut += amt;
+            } else if (t.toWallet === activeWallet && t.wallet !== activeWallet) {
+                map[cur].transferIn += amt;
+            }
+        }
+        map[cur].net = map[cur].income - map[cur].expense + map[cur].transferIn - map[cur].transferOut;
     });
     var currencies = ['KRW', 'VND'].filter(function(c) { return Boolean(map[c]); });
     if (!currencies.length) {
-        map.KRW = { income: 0, expense: 0, net: 0 };
+        map.KRW = { income: 0, expense: 0, transferIn: 0, transferOut: 0, net: 0 };
         currencies = ['KRW'];
     }
     return { map: map, currencies: currencies };
@@ -1362,6 +1923,7 @@ function parseLocalDate(dateStr) {
 }
 
 function ensureDateYearOption(select, year) {
+    if (!select || !select.options) return;
     if (!Array.from(select.options).some(function(option) { return Number(option.value) === year; })) {
         select.add(new Option(String(year), String(year)));
     }
@@ -1376,35 +1938,58 @@ function getTransactionTimestamp(t) {
 }
 
 function getFilteredTransactions() {
-    return transactions.filter(function(t) { return t.wallet === currentWallet; });
+    return transactions.filter(function(t) {
+        if (t.wallet === currentWallet) return true;
+        if (t.type === 'transfer' && t.toWallet === currentWallet) return true;
+        return false;
+    });
 }
 
-function showAppToast(message, variant) {
+function showAppToast(message, variant, actionLabel, onAction) {
     var container = document.getElementById('app-toast-container');
     if (!container || typeof document.createElement !== 'function') return;
     var toast = document.createElement('div');
     toast.className = 'app-toast' + (variant ? ' is-' + variant : '');
     toast.setAttribute('role', 'status');
-    toast.textContent = message;
-    toast.addEventListener('click', function() {
+
+    var textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    toast.appendChild(textSpan);
+
+    var closed = false;
+    function dismissToast() {
+        if (closed) return;
+        closed = true;
         toast.classList.remove('show');
-        setTimeout(function() { if (toast.parentNode) toast.remove(); }, 200);
-    });
+        setTimeout(function() { if (toast.parentNode) toast.remove(); }, 250);
+    }
+
+    if (actionLabel && typeof onAction === 'function') {
+        var actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = 'app-toast-action';
+        actionBtn.textContent = actionLabel;
+        actionBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            onAction();
+            dismissToast();
+        });
+        toast.appendChild(actionBtn);
+    }
+
+    toast.addEventListener('click', dismissToast);
     container.appendChild(toast);
     if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(function() { toast.classList.add('show'); });
     } else {
         toast.classList.add('show');
     }
-    setTimeout(function() {
-        toast.classList.remove('show');
-        setTimeout(function() { if (toast.parentNode) toast.remove(); }, 250);
-    }, 3000);
+    setTimeout(dismissToast, actionLabel ? 5500 : 3200);
 }
 
 function calculateSummary() {
     var filteredTransactions = getFilteredTransactions();
-    var allAgg = aggregateByCurrency(filteredTransactions);
+    var allAgg = aggregateByCurrency(filteredTransactions, currentWallet);
 
     renderAggregatedKpi(totalIncomeSummary, allAgg, 'income');
     renderAggregatedKpi(totalExpenseSummary, allAgg, 'expense');
@@ -1429,6 +2014,125 @@ function calculateSummary() {
     }
 }
 
+function renderMonthlyBudgetProgress(monthItems, monthLabel) {
+    var card = document.getElementById('monthly-budget-card');
+    var titleEl = document.getElementById('budget-card-title');
+    var detailEl = document.getElementById('budget-card-detail');
+    var progressWrap = document.getElementById('budget-progress-wrap');
+    var progressFill = document.getElementById('budget-progress-fill');
+    var toggleBtn = document.getElementById('toggle-quick-budget-btn');
+    if (!card || !detailEl) return;
+
+    var allBudgets = getSafeBudgets();
+    var wBudget = currentWallet ? allBudgets[currentWallet] : null;
+    if (titleEl) titleEl.textContent = '🎯 Hạn mức chi tiêu ' + monthLabel;
+
+    if (!wBudget || !(Number(wBudget.amount) > 0)) {
+        detailEl.textContent = 'Chưa đặt hạn mức cho ví đang chọn';
+        detailEl.className = 'budget-detail';
+        if (progressWrap) progressWrap.hidden = true;
+        if (toggleBtn) toggleBtn.textContent = 'Đặt hạn mức';
+        return;
+    }
+
+    var bCur = wBudget.currency === 'VND' ? 'VND' : 'KRW';
+    var limit = Number(wBudget.amount);
+    var spent = 0;
+    (monthItems || []).forEach(function(t) {
+        var tCur = t.currency === 'VND' ? 'VND' : 'KRW';
+        if (t.type === 'expense' && tCur === bCur) {
+            spent += Number(t.amount) || 0;
+        }
+    });
+
+    var pct = limit > 0 ? (spent / limit) * 100 : 0;
+    var clampedPct = Math.min(100, Math.max(0, pct));
+    var isOver = spent > limit;
+    var isWarn = !isOver && pct >= 80;
+
+    if (toggleBtn) toggleBtn.textContent = 'Sửa hạn mức';
+    if (progressWrap) progressWrap.hidden = false;
+    if (progressFill) {
+        progressFill.style.width = clampedPct.toFixed(1) + '%';
+        progressFill.className = 'budget-progress-fill' + (isOver ? ' is-over' : isWarn ? ' is-warning' : '');
+    }
+
+    var remainText = isOver
+        ? ('Vượt hạn mức ' + formatCurrency(spent - limit, bCur) + '!')
+        : ('Còn lại ' + formatCurrency(limit - spent, bCur));
+    detailEl.textContent = 'Đã chi ' + formatCurrency(spent, bCur) + ' / ' + formatCurrency(limit, bCur) + ' (' + pct.toFixed(0) + '%) · ' + remainText;
+    detailEl.className = 'budget-detail' + (isOver ? ' is-over' : isWarn ? ' is-warning' : '');
+}
+
+async function handleSaveQuickBudget(e) {
+    e.preventDefault();
+    if (!currentWallet || typeof runSettingsAction !== 'function' || typeof mutateSettings !== 'function') return;
+    var curEl = document.getElementById('quick-budget-currency');
+    var amtEl = document.getElementById('quick-budget-amount');
+    var cur = curEl && curEl.value === 'VND' ? 'VND' : 'KRW';
+    var amt = amtEl && amtEl.value !== '' ? parseFloat(amtEl.value) : 0;
+    var targetWallet = currentWallet;
+
+    await runSettingsAction(e.target, function() {
+        return mutateSettings(function(data) {
+            var nextBudgets = Object.assign({}, data.budgets || {});
+            if (!Number.isFinite(amt) || amt <= 0) {
+                delete nextBudgets[targetWallet];
+            } else {
+                nextBudgets[targetWallet] = { amount: Math.round(amt), currency: cur };
+            }
+            return { budgets: nextBudgets };
+        });
+    }, function() {
+        e.target.hidden = true;
+        showAppToast(amt > 0 ? 'Đã lưu hạn mức ngân sách tháng.' : 'Đã tắt hạn mức ngân sách ví này.', 'success');
+    });
+}
+
+function renderRecurringDueBar(monthPrefix, monthLabel, monthItems) {
+    var bar = document.getElementById('recurring-due-bar');
+    var titleEl = document.getElementById('recurring-due-title');
+    var chipsContainer = document.getElementById('recurring-due-chips');
+    if (!bar || !chipsContainer) return;
+
+    var templates = getSafeRecurring();
+    if (!templates.length || !currentWallet) {
+        bar.hidden = true;
+        return;
+    }
+
+    var unlogged = templates.filter(function(tpl) {
+        if (tpl.wallet && tpl.wallet !== currentWallet) return false;
+        return !(monthItems || []).some(function(tx) {
+            if (tx.recurringId && tx.recurringId === tpl.id) return true;
+            return tx.type === tpl.type
+                && String(tx.description || '').trim().toLocaleLowerCase('vi') === String(tpl.description || '').trim().toLocaleLowerCase('vi')
+                && Number(tx.amount) === Number(tpl.amount);
+        });
+    });
+
+    if (!unlogged.length) {
+        bar.hidden = true;
+        return;
+    }
+
+    bar.hidden = false;
+    if (titleEl) titleEl.textContent = '⚡ Khoản định kỳ chưa ghi ' + monthLabel + ' (chạm để ghi nhanh):';
+    chipsContainer.replaceChildren();
+    unlogged.forEach(function(tpl) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'recurring-due-chip';
+        var sign = tpl.type === 'income' ? '+' : '-';
+        btn.textContent = (tpl.type === 'income' ? '↗ ' : '↘ ') + tpl.description + ' · ' + sign + formatCompactCurrency(tpl.amount, tpl.currency);
+        btn.title = 'Ghi khoản "' + tpl.description + '" vào ' + monthLabel;
+        btn.addEventListener('click', function() {
+            logRecurringTemplateNow(tpl, monthPrefix);
+        });
+        chipsContainer.appendChild(btn);
+    });
+}
+
 function updateMonthlySummaryBadges(walletTransactions) {
     var year = currentMonth.getFullYear();
     var month = currentMonth.getMonth();
@@ -1438,7 +2142,7 @@ function updateMonthlySummaryBadges(walletTransactions) {
     var monthItems = (walletTransactions || getFilteredTransactions()).filter(function(t) {
         return typeof t.date === 'string' && t.date.slice(0, 7) === monthPrefix;
     });
-    var monthAgg = aggregateByCurrency(monthItems);
+    var monthAgg = aggregateByCurrency(monthItems, currentWallet);
 
     var incBadge = document.getElementById('month-income-badge');
     var expBadge = document.getElementById('month-expense-badge');
@@ -1467,6 +2171,9 @@ function updateMonthlySummaryBadges(walletTransactions) {
             strip.appendChild(span);
         });
     }
+
+    renderMonthlyBudgetProgress(monthItems, monthLabel);
+    renderRecurringDueBar(monthPrefix, monthLabel, monthItems);
 }
 
 // --- 10. LOGIC LỊCH SỬ GIAO DỊCH THEO NGÀY & GẦN ĐÂY ---
@@ -1555,13 +2262,11 @@ function selectDateForHistory(dateStr) {
 
     setSelectedDate(dateStr);
 
-    // Fast O(1) highlight swap instead of destroying/rebuilding the entire calendar!
     if (!updateCalendarSelectionVisual(previousDate, dateStr)) {
         renderCalendar();
     }
     renderTransactionsForDate(dateStr);
 
-    // On stacked mobile layouts, gently scroll detail into view if off-screen
     if (detailSection && typeof window !== 'undefined' && window.innerWidth < 960 && typeof detailSection.getBoundingClientRect === 'function') {
         var rect = detailSection.getBoundingClientRect();
         if (rect.top > window.innerHeight - 120) {
@@ -1579,7 +2284,6 @@ function renderTransactionsForDate(dateStr) {
         return t.date === dateStr;
     });
 
-    // Sort newest created first within the same date
     dayTransactions.sort(function(a, b) {
         return (getTransactionTimestamp(b) - getTransactionTimestamp(a))
             || String(b.id || '').localeCompare(String(a.id || ''));
@@ -1588,7 +2292,7 @@ function renderTransactionsForDate(dateStr) {
     if (summaryEl) {
         summaryEl.replaceChildren();
         if (dayTransactions.length > 0) {
-            var agg = aggregateByCurrency(dayTransactions);
+            var agg = aggregateByCurrency(dayTransactions, currentWallet);
             agg.currencies.forEach(function(cur) {
                 var data = agg.map[cur];
                 if (data.income > 0) {
@@ -1633,12 +2337,15 @@ function renderTransactionsForDate(dateStr) {
 
 function createTransactionCard(transaction, includeDate) {
     var session = getSessionToken();
+    var isTransfer = transaction.type === 'transfer';
+    var cardTypeClass = isTransfer ? 'transfer' : (transaction.type === 'income' ? 'income' : 'expense');
+
     var card = document.createElement('div');
-    card.className = 'transaction-card ' + (transaction.type === 'income' ? 'income' : 'expense');
+    card.className = 'transaction-card ' + cardTypeClass;
 
     var icon = document.createElement('div');
     icon.className = 'transaction-icon';
-    icon.textContent = transaction.type === 'income' ? '↗' : '↘';
+    icon.textContent = isTransfer ? '⇄' : (transaction.type === 'income' ? '↗' : '↘');
     icon.setAttribute('aria-hidden', 'true');
     card.appendChild(icon);
 
@@ -1646,16 +2353,28 @@ function createTransactionCard(transaction, includeDate) {
     details.className = 'transaction-details';
     var description = document.createElement('div');
     description.className = 'transaction-description';
-    description.textContent = transaction.description || 'Không có mô tả';
+    description.textContent = transaction.description || (isTransfer ? 'Chuyển tiền giữa ví' : 'Không có mô tả');
     details.appendChild(description);
 
     var meta = document.createElement('div');
     meta.className = 'transaction-meta';
-    var metadata = [transaction.category, transaction.source];
-    if (includeDate) metadata.unshift(transaction.date);
-    metadata.forEach(function(value) {
+    var metadata = [];
+    if (includeDate) metadata.push({ text: transaction.date });
+    if (isTransfer) {
+        metadata.push({ text: getWalletDisplayNameSafe(transaction.wallet) + ' → ' + getWalletDisplayNameSafe(transaction.toWallet) });
+        if (transaction.source) metadata.push({ text: transaction.source });
+    } else {
+        metadata.push({ text: transaction.category });
+        metadata.push({ text: transaction.source });
+    }
+    if (transaction.member) {
+        metadata.push({ text: '👤 ' + transaction.member, cls: 'member-badge' });
+    }
+
+    metadata.forEach(function(entry) {
         var span = document.createElement('span');
-        span.textContent = value || 'Chưa phân loại';
+        if (entry.cls) span.className = entry.cls;
+        span.textContent = entry.text || 'Chưa phân loại';
         meta.appendChild(span);
     });
     details.appendChild(meta);
@@ -1663,7 +2382,15 @@ function createTransactionCard(transaction, includeDate) {
 
     var amount = document.createElement('div');
     amount.className = 'transaction-amount';
-    amount.textContent = (transaction.type === 'income' ? '+' : '-') + formatCurrency(transaction.amount, transaction.currency);
+    var prefix;
+    if (isTransfer) {
+        if (transaction.toWallet === currentWallet && transaction.wallet !== currentWallet) prefix = '+';
+        else if (transaction.wallet === currentWallet && transaction.toWallet !== currentWallet) prefix = '-';
+        else prefix = '⇄ ';
+    } else {
+        prefix = transaction.type === 'income' ? '+' : '-';
+    }
+    amount.textContent = prefix + formatCurrency(transaction.amount, transaction.currency);
     card.appendChild(amount);
 
     var actions = document.createElement('div');
@@ -1687,12 +2414,31 @@ function createTransactionCard(transaction, includeDate) {
     deleteButton.setAttribute('aria-label', 'Xóa giao dịch ' + (transaction.description || transaction.date));
     deleteButton.addEventListener('click', function() {
         if (!isSessionCurrent(session) || deleteButton.disabled || !settingsReady || !transactionsReady) return;
-        if (!confirm('Bạn có chắc muốn xóa giao dịch này?')) return;
         var collection = getUserTransactionsCol();
         if (!collection) return;
         deleteButton.disabled = true;
-        collection.doc(transaction.id).delete().then(function() {
-            if (isSessionCurrent(session)) showAppToast('Đã xóa giao dịch.', 'success');
+
+        // Snapshot payload for 1-tap Undo!
+        var backupPayload = Object.assign({}, transaction);
+        var deletedId = backupPayload.id;
+        delete backupPayload.id;
+        delete backupPayload._searchRaw;
+        delete backupPayload._searchNorm;
+
+        var deleteOp = collection.doc(deletedId).delete();
+        var wrapped = typeof awaitWithOfflineQueue === 'function' ? awaitWithOfflineQueue(deleteOp) : deleteOp;
+        wrapped.then(function() {
+            if (!isSessionCurrent(session)) return;
+            showAppToast('Đã xóa giao dịch.', 'success', 'Hoàn tác', function() {
+                if (!isSessionCurrent(session)) return;
+                var restoreCol = getUserTransactionsCol();
+                if (!restoreCol) return;
+                var setOp = restoreCol.doc(deletedId).set(backupPayload);
+                var wrappedRestore = typeof awaitWithOfflineQueue === 'function' ? awaitWithOfflineQueue(setOp) : setOp;
+                wrappedRestore.then(function() {
+                    if (isSessionCurrent(session)) showAppToast('Đã khôi phục giao dịch!', 'success');
+                });
+            });
         }).catch(function(error) {
             if (!isSessionCurrent(session)) return;
             deleteButton.disabled = false;
@@ -1751,8 +2497,12 @@ function initEditDatePicker() {
         option.textContent = y;
         yearSelect.appendChild(option);
     }
-    document.getElementById('edit-date-month').addEventListener('change', updateEditDaysInMonth);
-    document.getElementById('edit-date-year').addEventListener('change', updateEditDaysInMonth);
+    var editMonthEl = document.getElementById('edit-date-month');
+    if (editMonthEl && !editMonthEl.dataset.boundDays) {
+        editMonthEl.dataset.boundDays = 'true';
+        editMonthEl.addEventListener('change', updateEditDaysInMonth);
+        yearSelect.addEventListener('change', updateEditDaysInMonth);
+    }
 }
 
 function updateEditDaysInMonth() {
@@ -1783,9 +2533,34 @@ function openEditTransactionModal(transactionId) {
         initEditDatePicker();
     }
 
+    var editWalletSelect = document.getElementById('edit-wallet');
+    if (editWalletSelect && typeof editWalletSelect.replaceChildren === 'function') {
+        editWalletSelect.replaceChildren();
+        wallets.forEach(function(w) {
+            editWalletSelect.add(new Option((w.icon ? w.icon + ' ' : '') + w.name, w.id));
+        });
+        if (transaction.wallet && !wallets.some(function(w) { return w.id === transaction.wallet; })) {
+            editWalletSelect.add(new Option(transaction.wallet + ' (ví đã lưu)', transaction.wallet));
+        }
+        editWalletSelect.value = transaction.wallet || currentWallet;
+    }
+
+    var editToWalletSelect = document.getElementById('edit-to-wallet');
+    if (editToWalletSelect && typeof editToWalletSelect.replaceChildren === 'function') {
+        editToWalletSelect.replaceChildren();
+        wallets.forEach(function(w) {
+            editToWalletSelect.add(new Option((w.icon ? w.icon + ' ' : '') + w.name, w.id));
+        });
+        if (transaction.toWallet && !wallets.some(function(w) { return w.id === transaction.toWallet; })) {
+            editToWalletSelect.add(new Option(transaction.toWallet + ' (ví đã lưu)', transaction.toWallet));
+        }
+        var altWallet = wallets.find(function(w) { return w.id !== (transaction.wallet || currentWallet); });
+        editToWalletSelect.value = transaction.toWallet || (altWallet ? altWallet.id : '');
+    }
+
     var editCategorySelect = document.getElementById('edit-category');
     var editSourceSelect = document.getElementById('edit-source');
-    editCategorySelect.required = Boolean(transaction.category);
+    editCategorySelect.required = Boolean(transaction.category) && transaction.type !== 'transfer';
     editSourceSelect.required = Boolean(transaction.source);
 
     editCategorySelect.replaceChildren();
@@ -1804,21 +2579,35 @@ function openEditTransactionModal(transactionId) {
         editSourceSelect.add(new Option((transaction.source || 'Chưa phân loại') + ' (đã lưu trước đây)', transaction.source || ''));
     }
 
+    var editMemberSelect = document.getElementById('edit-member');
+    if (editMemberSelect && typeof editMemberSelect.replaceChildren === 'function') {
+        editMemberSelect.replaceChildren();
+        editMemberSelect.add(new Option('-- Không gắn thẻ --', ''));
+        var memberList = getSafeMembers();
+        memberList.forEach(function(m) { editMemberSelect.add(new Option(m, m)); });
+        if (transaction.member && !memberList.includes(transaction.member)) {
+            editMemberSelect.add(new Option(transaction.member + ' (đã lưu)', transaction.member));
+        }
+        editMemberSelect.value = transaction.member || '';
+    }
+
+    var txCur = transaction.currency === 'VND' ? 'VND' : 'KRW';
     document.getElementById('edit-transaction-id').value = transactionId;
-    document.getElementById('edit-type').value = transaction.type;
+    document.getElementById('edit-type').value = transaction.type || 'expense';
     document.getElementById('edit-amount').value = transaction.amount;
-    document.getElementById('edit-currency').value = transaction.currency || 'KRW';
-    document.getElementById('edit-description').value = transaction.description;
+    document.getElementById('edit-currency').value = txCur;
+    document.getElementById('edit-description').value = transaction.description || '';
     document.getElementById('edit-category').value = transaction.category || '';
     document.getElementById('edit-source').value = transaction.source || '';
 
-    var dateParts = transaction.date.split('-');
+    var dateParts = String(transaction.date || '').split('-');
     ensureDateYearOption(document.getElementById('edit-date-year'), Number(dateParts[0]));
     document.getElementById('edit-date-year').value = parseInt(dateParts[0], 10);
     document.getElementById('edit-date-month').value = parseInt(dateParts[1], 10);
     updateEditDaysInMonth();
     document.getElementById('edit-date-day').value = parseInt(dateParts[2], 10);
 
+    if (typeof renderQuickAmountChips === 'function') renderQuickAmountChips('edit-quick-chips', txCur);
     if (typeof syncSegmentToSelect === 'function') syncSegmentToSelect('edit-type');
     if (typeof updateAmountPreview === 'function') updateAmountPreview('edit-amount', 'edit-currency', 'edit-amount-preview');
     showAppModal('edit-transaction-modal');
@@ -1839,21 +2628,42 @@ async function handleEditTransaction(e) {
     }
 
     var transactionId = document.getElementById('edit-transaction-id').value;
+    var existingTx = transactions.find(function(t) { return t.id === transactionId; });
     var day = document.getElementById('edit-date-day').value;
     var month = document.getElementById('edit-date-month').value;
     var year = document.getElementById('edit-date-year').value;
     var dateStr = year + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
 
+    var editType = document.getElementById('edit-type').value || 'expense';
+    var editWalletEl = document.getElementById('edit-wallet');
+    var nextWallet = (editWalletEl && editWalletEl.value) ? editWalletEl.value : (existingTx ? existingTx.wallet : currentWallet);
+    var editToWalletEl = document.getElementById('edit-to-wallet');
+    var nextToWallet = (editType === 'transfer' && editToWalletEl) ? editToWalletEl.value : '';
+    var editMemberEl = document.getElementById('edit-member');
+
     var updatedData = {
-        type: document.getElementById('edit-type').value,
+        wallet: nextWallet,
+        type: editType,
         date: dateStr,
         amount: parseFloat(document.getElementById('edit-amount').value),
         currency: document.getElementById('edit-currency').value || 'KRW',
         description: document.getElementById('edit-description').value,
-        category: document.getElementById('edit-category').value,
+        category: editType === 'transfer' ? 'Chuyển ví' : document.getElementById('edit-category').value,
         source: document.getElementById('edit-source').value,
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
+    if (editMemberEl && editMemberEl.value !== undefined) {
+        updatedData.member = editMemberEl.value;
+    }
+    if (editType === 'transfer') {
+        if (!nextToWallet || nextToWallet === nextWallet) {
+            setTransactionStatus('edit-transaction-status', 'Ví chuyển và ví nhận phải khác nhau.', true);
+            return;
+        }
+        updatedData.toWallet = nextToWallet;
+    } else if (existingTx && existingTx.toWallet) {
+        updatedData.toWallet = '';
+    }
 
     if (!Number.isFinite(updatedData.amount) || updatedData.amount <= 0) {
         setTransactionStatus('edit-transaction-status', 'Số tiền phải lớn hơn 0.', true);
@@ -1869,7 +2679,8 @@ async function handleEditTransaction(e) {
     setTransactionFormBusy(e.target, true);
     setTransactionStatus('edit-transaction-status', 'Đang lưu thay đổi...', false);
     try {
-        await transactionsCol.doc(transactionId).update(updatedData);
+        var updateOp = transactionsCol.doc(transactionId).update(updatedData);
+        await (typeof awaitWithOfflineQueue === 'function' ? awaitWithOfflineQueue(updateOp) : updateOp);
         if (!isSessionCurrent(session)) return;
         closeEditTransactionModal();
         setTransactionStatus('edit-transaction-status', '', false);
@@ -1896,68 +2707,148 @@ function closeDateDetail() {
 }
 
 function updateSelectOptions() {
-    var selectedCategory = categorySelect.value;
-    var selectedSource = sourceSelect.value;
-    categorySelect.replaceChildren();
-    categories.forEach(function(cat) {
-        categorySelect.add(new Option(cat, cat));
-    });
-    if (selectedCategory) {
-        if (!categories.includes(selectedCategory)) categorySelect.add(new Option(selectedCategory + ' (đã chọn)', selectedCategory));
-        categorySelect.value = selectedCategory;
+    if (categorySelect) {
+        var selectedCategory = categorySelect.value;
+        categorySelect.replaceChildren();
+        categories.forEach(function(cat) {
+            categorySelect.add(new Option(cat, cat));
+        });
+        if (selectedCategory) {
+            if (!categories.includes(selectedCategory)) categorySelect.add(new Option(selectedCategory + ' (đã chọn)', selectedCategory));
+            categorySelect.value = selectedCategory;
+        }
     }
 
-    sourceSelect.replaceChildren();
-    sources.forEach(function(src) {
-        sourceSelect.add(new Option(src, src));
-    });
-    if (selectedSource) {
-        if (!sources.includes(selectedSource)) sourceSelect.add(new Option(selectedSource + ' (đã chọn)', selectedSource));
-        sourceSelect.value = selectedSource;
+    if (sourceSelect) {
+        var selectedSource = sourceSelect.value;
+        sourceSelect.replaceChildren();
+        sources.forEach(function(src) {
+            sourceSelect.add(new Option(src, src));
+        });
+        if (selectedSource) {
+            if (!sources.includes(selectedSource)) sourceSelect.add(new Option(selectedSource + ' (đã chọn)', selectedSource));
+            sourceSelect.value = selectedSource;
+        }
+    }
+
+    var memberSelect = document.getElementById('member');
+    if (memberSelect && typeof memberSelect.replaceChildren === 'function') {
+        var prevMember = memberSelect.value;
+        memberSelect.replaceChildren();
+        memberSelect.add(new Option('-- Không gắn thẻ --', ''));
+        getSafeMembers().forEach(function(m) {
+            memberSelect.add(new Option(m, m));
+        });
+        if (prevMember && getSafeMembers().includes(prevMember)) memberSelect.value = prevMember;
+    }
+
+    var recCat = document.getElementById('rec-category');
+    if (recCat && typeof recCat.replaceChildren === 'function') {
+        recCat.replaceChildren();
+        categories.forEach(function(cat) { recCat.add(new Option(cat, cat)); });
+    }
+    var recSrc = document.getElementById('rec-source');
+    if (recSrc && typeof recSrc.replaceChildren === 'function') {
+        recSrc.replaceChildren();
+        sources.forEach(function(src) { recSrc.add(new Option(src, src)); });
     }
 }
 
 function renderTags() {
     var categoryList = document.getElementById('category-list');
     var sourceList = document.getElementById('source-list');
+    var memberList = document.getElementById('member-list');
     if (categoryList) {
         categoryList.replaceChildren();
         categories.forEach(function(cat) {
-            categoryList.appendChild(createTagElement(cat, 'category'));
+            categoryList.appendChild(createTagElement(cat, 'categories', 'category', 'danh mục'));
         });
     }
     if (sourceList) {
         sourceList.replaceChildren();
         sources.forEach(function(src) {
-            sourceList.appendChild(createTagElement(src, 'source'));
+            sourceList.appendChild(createTagElement(src, 'sources', 'source', 'nguồn tiền'));
+        });
+    }
+    if (memberList) {
+        memberList.replaceChildren();
+        getSafeMembers().forEach(function(m) {
+            memberList.appendChild(createTagElement(m, 'members', 'member', 'thành viên'));
         });
     }
 }
 
-function createTagElement(name, type) {
+function createTagElement(name, settingsField, txField, labelVi) {
     var tag = document.createElement('span');
     tag.textContent = name;
+
+    var editButton = document.createElement('button');
+    editButton.type = 'button';
+    editButton.textContent = '✎';
+    editButton.className = 'edit-tag';
+    editButton.title = 'Đổi tên ' + labelVi + ' ' + name;
+    editButton.setAttribute('aria-label', 'Đổi tên ' + name);
+    editButton.addEventListener('click', function() {
+        openRenameSettingModal(settingsField, txField, name, labelVi);
+    });
+    tag.appendChild(editButton);
+
     var removeButton = document.createElement('button');
     removeButton.type = 'button';
     removeButton.textContent = '×';
     removeButton.className = 'remove-tag';
+    removeButton.title = 'Xóa ' + labelVi + ' ' + name;
     removeButton.setAttribute('aria-label', 'Xóa ' + name);
-    removeButton.setAttribute('data-name', name);
-    removeButton.setAttribute('data-type', type);
     removeButton.addEventListener('click', function() {
-        var tagName = this.getAttribute('data-name');
-        var tagType = this.getAttribute('data-type');
-        if (confirm('Bạn có chắc muốn xóa "' + tagName + '"?')) {
-            if (tagType === 'category') removeSettingValue('categories', tagName);
-            else removeSettingValue('sources', tagName);
+        if (confirm('Bạn có chắc muốn xóa "' + name + '"?')) {
+            removeSettingValue(settingsField, name);
         }
     });
     tag.appendChild(removeButton);
     return tag;
 }
 
+function openRenameSettingModal(settingsField, txField, oldName, labelVi) {
+    var modal = document.getElementById('rename-setting-modal');
+    if (!modal) return;
+    var titleEl = document.getElementById('rename-setting-title');
+    if (titleEl) titleEl.textContent = 'Đổi tên ' + labelVi + ': ' + oldName;
+    document.getElementById('rename-setting-field').value = settingsField;
+    document.getElementById('rename-setting-tx-field').value = txField;
+    document.getElementById('rename-setting-old').value = oldName;
+    document.getElementById('rename-setting-new').value = oldName;
+    var migrateChk = document.getElementById('rename-setting-migrate');
+    if (migrateChk) migrateChk.checked = true;
+    showAppModal('rename-setting-modal');
+}
 
-// --- 8. LOGIC THÊM / XÓA GIAO DỊCH ---
+function closeRenameSettingModal() {
+    hideAppModal('rename-setting-modal');
+}
+
+if (typeof window !== 'undefined') {
+    window.closeRenameSettingModal = closeRenameSettingModal;
+}
+
+async function handleRenameSettingSubmit(e) {
+    e.preventDefault();
+    if (typeof renameSettingValue !== 'function') return;
+    var field = document.getElementById('rename-setting-field').value;
+    var txField = document.getElementById('rename-setting-tx-field').value;
+    var oldName = document.getElementById('rename-setting-old').value;
+    var newName = document.getElementById('rename-setting-new').value.trim();
+    var migrateChk = document.getElementById('rename-setting-migrate');
+    var migrate = migrateChk ? migrateChk.checked : true;
+    if (!newName || newName === oldName) {
+        closeRenameSettingModal();
+        return;
+    }
+    var ok = await renameSettingValue(field, txField, oldName, newName, migrate, e.target);
+    if (ok) closeRenameSettingModal();
+}
+
+
+// --- 8. LOGIC THÊM / XÓA GIAO DỊCH, ĐỊNH KỲ & SAO LƯU ---
 
 async function handleAddTransaction(e) {
     e.preventDefault();
@@ -1969,17 +2860,33 @@ async function handleAddTransaction(e) {
         return;
     }
 
+    var txType = document.getElementById('type').value || 'expense';
+    var fromWallet = document.getElementById('wallet').value;
+    var toWalletEl = document.getElementById('to-wallet');
+    var toWallet = (txType === 'transfer' && toWalletEl) ? toWalletEl.value : '';
+    var memberEl = document.getElementById('member');
+
     var newTransaction = {
-        wallet: document.getElementById('wallet').value,
-        type: document.getElementById('type').value,
+        wallet: fromWallet,
+        type: txType,
         date: getSelectedDate(),
         amount: parseFloat(document.getElementById('amount').value),
         currency: (document.getElementById('currency') && document.getElementById('currency').value) || 'KRW',
         description: document.getElementById('description').value,
-        category: document.getElementById('category').value,
+        category: txType === 'transfer' ? 'Chuyển ví' : document.getElementById('category').value,
         source: document.getElementById('source').value,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
     };
+    if (memberEl && memberEl.value) {
+        newTransaction.member = memberEl.value;
+    }
+    if (txType === 'transfer') {
+        if (!toWallet || toWallet === fromWallet || !wallets.some(function(w) { return w.id === toWallet; })) {
+            setTransactionStatus('transaction-save-status', 'Vui lòng chọn ví nhận khác với ví chuyển.', true);
+            return;
+        }
+        newTransaction.toWallet = toWallet;
+    }
 
     if (!Number.isFinite(newTransaction.amount) || newTransaction.amount <= 0) {
         setTransactionStatus('transaction-save-status', 'Số tiền phải lớn hơn 0.', true);
@@ -1995,13 +2902,26 @@ async function handleAddTransaction(e) {
     setTransactionFormBusy(e.target, true);
     setTransactionStatus('transaction-save-status', 'Đang lưu giao dịch. Vui lòng đợi xác nhận...', false);
     try {
-        await transactionsCol.add(newTransaction);
+        var addOp = transactionsCol.add(newTransaction);
+        await (typeof awaitWithOfflineQueue === 'function' ? awaitWithOfflineQueue(addOp) : addOp);
         if (!isSessionCurrent(session)) return;
+
+        if (typeof safeStorageSet === 'function') {
+            safeStorageSet('wallet_currency_' + newTransaction.wallet, newTransaction.currency);
+            if (txType !== 'transfer' && newTransaction.category) {
+                safeStorageSet('last_category_' + txType, newTransaction.category);
+            }
+        }
+
         var savedDate = selectedDate;
+        var savedCurrency = newTransaction.currency;
         e.target.reset();
         initDatePicker();
         if (savedDate && typeof setSelectedDate === 'function') setSelectedDate(savedDate);
         document.getElementById('wallet').value = currentWallet;
+        var curEl = document.getElementById('currency');
+        if (curEl) curEl.value = savedCurrency;
+        if (typeof renderQuickAmountChips === 'function') renderQuickAmountChips('add-quick-chips', savedCurrency);
         if (typeof syncSegmentToSelect === 'function') syncSegmentToSelect('type');
         if (typeof updateAmountPreview === 'function') updateAmountPreview('amount', 'currency', 'add-amount-preview');
         setTransactionStatus('transaction-save-status', 'Đã lưu giao dịch thành công.', false);
@@ -2031,6 +2951,281 @@ async function handleAddSource(e) {
     if (newSrc) await addSettingValue('sources', newSrc, e.target);
 }
 
+async function handleAddMember(e) {
+    e.preventDefault();
+    var newMember = document.getElementById('new-member').value.trim();
+    if (newMember) await addSettingValue('members', newMember, e.target);
+}
+
+// === RECURRING MONTHLY TEMPLATES ===
+
+function initRecurringDayPicker() {
+    var recDay = document.getElementById('rec-day');
+    if (!recDay || recDay.options.length > 0) return;
+    for (var d = 1; d <= 31; d++) {
+        recDay.add(new Option('Ngày ' + String(d).padStart(2, '0') + ' hàng tháng', String(d)));
+    }
+}
+
+async function handleAddRecurringTemplate(e) {
+    e.preventDefault();
+    if (typeof runSettingsAction !== 'function' || typeof mutateSettings !== 'function') return;
+    var desc = document.getElementById('rec-description').value.trim();
+    var amount = parseFloat(document.getElementById('rec-amount').value);
+    if (!desc || !Number.isFinite(amount) || amount <= 0) return;
+
+    var col = getUserTransactionsCol();
+    var id = col ? col.doc().id : ('rec-' + Date.now());
+    var tpl = {
+        id: id,
+        wallet: currentWallet || 'chung',
+        type: document.getElementById('rec-type').value || 'expense',
+        description: desc,
+        amount: amount,
+        currency: document.getElementById('rec-currency').value || 'KRW',
+        day: parseInt(document.getElementById('rec-day').value, 10) || 1,
+        category: document.getElementById('rec-category').value || '',
+        source: document.getElementById('rec-source').value || ''
+    };
+
+    var form = e.target;
+    await runSettingsAction(form, function() {
+        return mutateSettings(function(data) {
+            var list = Array.isArray(data.recurring) ? data.recurring : [];
+            return { recurring: list.concat(tpl) };
+        });
+    }, function() {
+        form.reset();
+        showAppToast('Đã lưu mẫu định kỳ "' + desc + '".', 'success');
+    });
+}
+
+function renderRecurringSettingsList() {
+    var listEl = document.getElementById('recurring-list');
+    if (!listEl) return;
+    listEl.replaceChildren();
+    var templates = getSafeRecurring();
+    templates.forEach(function(tpl) {
+        var row = document.createElement('div');
+        row.className = 'recurring-item';
+
+        var info = document.createElement('div');
+        info.className = 'recurring-item-info';
+        var title = document.createElement('div');
+        title.className = 'recurring-item-title';
+        var sign = tpl.type === 'income' ? '+' : '-';
+        title.textContent = tpl.description + ' · ' + sign + formatCurrency(tpl.amount, tpl.currency);
+        info.appendChild(title);
+
+        var meta = document.createElement('div');
+        meta.className = 'recurring-item-meta';
+        meta.textContent = 'Ngày ' + String(tpl.day || 1).padStart(2, '0') + ' hàng tháng · ' + (tpl.category || 'Chưa phân loại') + ' · ' + getWalletDisplayNameSafe(tpl.wallet);
+        info.appendChild(meta);
+        row.appendChild(info);
+
+        var actions = document.createElement('div');
+        actions.className = 'recurring-item-actions';
+
+        var logBtn = document.createElement('button');
+        logBtn.type = 'button';
+        logBtn.className = 'compact-primary-btn';
+        logBtn.textContent = 'Ghi ngay';
+        logBtn.addEventListener('click', function() {
+            var monthPrefix = currentMonth.getFullYear() + '-' + String(currentMonth.getMonth() + 1).padStart(2, '0');
+            logRecurringTemplateNow(tpl, monthPrefix);
+        });
+        actions.appendChild(logBtn);
+
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'delete-btn';
+        delBtn.textContent = 'Xóa';
+        delBtn.addEventListener('click', function() {
+            if (typeof runSettingsAction !== 'function') return;
+            runSettingsAction(null, function() {
+                return mutateSettings(function(data) {
+                    return {
+                        recurring: (data.recurring || []).filter(function(item) { return item.id !== tpl.id; })
+                    };
+                });
+            }, function() {
+                showAppToast('Đã xóa mẫu định kỳ.', 'success');
+            });
+        });
+        actions.appendChild(delBtn);
+
+        row.appendChild(actions);
+        listEl.appendChild(row);
+    });
+}
+
+async function logRecurringTemplateNow(tpl, monthPrefix) {
+    var col = getUserTransactionsCol();
+    if (!col || !tpl) return;
+    var session = getSessionToken();
+    var parts = String(monthPrefix || localDateString(new Date()).slice(0, 7)).split('-');
+    var y = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    var maxDay = new Date(y, m, 0).getDate();
+    var targetDay = Math.min(Math.max(1, parseInt(tpl.day, 10) || 1), maxDay);
+    var dateStr = y + '-' + String(m).padStart(2, '0') + '-' + String(targetDay).padStart(2, '0');
+
+    var txPayload = {
+        wallet: tpl.wallet && wallets.some(function(w) { return w.id === tpl.wallet; }) ? tpl.wallet : currentWallet,
+        type: tpl.type || 'expense',
+        date: dateStr,
+        amount: Number(tpl.amount) || 0,
+        currency: tpl.currency === 'VND' ? 'VND' : 'KRW',
+        description: tpl.description,
+        category: tpl.category || '',
+        source: tpl.source || '',
+        recurringId: tpl.id,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    try {
+        var op = col.add(txPayload);
+        await (typeof awaitWithOfflineQueue === 'function' ? awaitWithOfflineQueue(op) : op);
+        if (isSessionCurrent(session)) {
+            showAppToast('Đã ghi khoản định kỳ "' + tpl.description + '" (' + dateStr + ').', 'success');
+        }
+    } catch (err) {
+        if (isSessionCurrent(session)) {
+            showAppToast('Không ghi được khoản định kỳ: ' + err.message, 'error');
+        }
+    }
+}
+
+// === FULL BACKUP (JSON) & RESTORE ===
+
+function exportFullBackupJSON() {
+    if (!settingsReady || !transactionsReady) {
+        showAppToast('Vui lòng đợi dữ liệu tải xong trước khi sao lưu.', 'error');
+        return;
+    }
+    var cleanTransactions = transactions.map(function(t) {
+        var copy = Object.assign({}, t);
+        delete copy._searchRaw;
+        delete copy._searchNorm;
+        return copy;
+    });
+    var payload = {
+        app: 'SoTayChiTieuGiaDinh',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        settings: {
+            categories: categories,
+            sources: sources,
+            members: getSafeMembers(),
+            wallets: wallets,
+            budgets: getSafeBudgets(),
+            recurring: getSafeRecurring()
+        },
+        transactions: cleanTransactions
+    };
+
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'chitieu_backup_' + localDateString(new Date()) + '.json';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showAppToast('Đã tải bản sao lưu (' + cleanTransactions.length + ' giao dịch, ' + wallets.length + ' ví).', 'success');
+}
+
+async function handleImportBackupJSON(e) {
+    var input = e.target;
+    var file = input && input.files && input.files[0];
+    if (!file) return;
+    input.value = '';
+
+    if (!currentUser || !settingsReady || !transactionsReady) {
+        showAppToast('Vui lòng đăng nhập và đợi dữ liệu sẵn sàng.', 'error');
+        return;
+    }
+
+    try {
+        var text = await file.text();
+        var parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.transactions)) {
+            throw new Error('File JSON không đúng định dạng bản sao lưu Sổ Tay Chi Tiêu.');
+        }
+
+        var txList = parsed.transactions.filter(function(t) {
+            return t && typeof t === 'object' && Number(t.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(t.date || ''));
+        });
+
+        if (!confirm('Khôi phục dữ liệu từ file sao lưu?\n\n• Giao dịch hợp lệ: ' + txList.length + '\n• Các ví, danh mục và giao dịch hiện tại vẫn được giữ nguyên (gộp an toàn, không nhân đôi).')) {
+            return;
+        }
+
+        var session = getSessionToken();
+        var incomingSettings = parsed.settings || {};
+
+        await mutateSettings(function(cur) {
+            return {
+                categories: mergeUniqueStrings(cur.categories, incomingSettings.categories),
+                sources: mergeUniqueStrings(cur.sources, incomingSettings.sources),
+                members: mergeUniqueStrings(cur.members || ["Chung", "Vợ", "Chồng"], incomingSettings.members),
+                wallets: mergeUniqueWallets(cur.wallets, incomingSettings.wallets),
+                budgets: Object.assign({}, incomingSettings.budgets || {}, cur.budgets || {}),
+                recurring: Array.isArray(cur.recurring) && cur.recurring.length ? cur.recurring : (incomingSettings.recurring || [])
+            };
+        });
+
+        var col = getUserTransactionsCol();
+        if (col && txList.length) {
+            if (typeof db.batch === 'function') {
+                var batch = db.batch();
+                var count = 0;
+                var commits = [];
+                txList.forEach(function(tx) {
+                    var docRef = tx.id ? col.doc(String(tx.id)) : col.doc();
+                    var clean = {
+                        wallet: String(tx.wallet || 'chung'),
+                        type: ['expense', 'income', 'transfer'].includes(tx.type) ? tx.type : 'expense',
+                        date: String(tx.date),
+                        amount: Number(tx.amount),
+                        currency: tx.currency === 'VND' ? 'VND' : 'KRW',
+                        description: String(tx.description || ''),
+                        category: String(tx.category || ''),
+                        source: String(tx.source || ''),
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    };
+                    if (tx.member) clean.member = String(tx.member);
+                    if (tx.toWallet) clean.toWallet = String(tx.toWallet);
+                    batch.set(docRef, clean, { merge: true });
+                    count++;
+                    if (count >= 450) {
+                        commits.push(batch.commit());
+                        batch = db.batch();
+                        count = 0;
+                    }
+                });
+                if (count > 0) commits.push(batch.commit());
+                await Promise.all(commits);
+            } else {
+                for (var i = 0; i < txList.length; i++) {
+                    var item = txList[i];
+                    var ref = item.id ? col.doc(String(item.id)) : col.doc();
+                    await ref.set(item, { merge: true });
+                }
+            }
+        }
+
+        if (isSessionCurrent(session)) {
+            showAppToast('Đã khôi phục thành công ' + txList.length + ' giao dịch!', 'success');
+        }
+    } catch (err) {
+        console.error('Lỗi khôi phục file JSON:', err);
+        showAppToast('Không đọc được file sao lưu: ' + err.message, 'error');
+    }
+}
+
 
 // --- 9. LOGIC LỊCH THÁNG ---
 
@@ -2044,7 +3239,9 @@ function renderCalendar() {
     var month = currentMonth.getMonth();
     var monthPrefix = year + '-' + String(month + 1).padStart(2, '0');
     var todayStr = localDateString(new Date());
-    var focusedDate = calendarGrid.contains(document.activeElement) ? document.activeElement.getAttribute('data-date') : null;
+    var focusedDate = calendarGrid && typeof calendarGrid.contains === 'function' && calendarGrid.contains(document.activeElement)
+        ? document.activeElement.getAttribute('data-date')
+        : null;
 
     var monthSelect = document.getElementById('calendar-month-select');
     var yearSelect = document.getElementById('calendar-year-select');
@@ -2075,10 +3272,11 @@ function renderCalendar() {
         var day = tDate.getDate();
         var cur = t.currency === 'VND' ? 'VND' : 'KRW';
         if (!dailySummary[day]) dailySummary[day] = {};
-        if (!dailySummary[day][cur]) dailySummary[day][cur] = { income: 0, expense: 0 };
+        if (!dailySummary[day][cur]) dailySummary[day][cur] = { income: 0, expense: 0, transfer: 0 };
         var amt = Number(t.amount) || 0;
         if (t.type === 'income') dailySummary[day][cur].income += amt;
         else if (t.type === 'expense') dailySummary[day][cur].expense += amt;
+        else if (t.type === 'transfer') dailySummary[day][cur].transfer += amt;
     });
 
     updateMonthlySummaryBadges(walletTransactions);
@@ -2165,7 +3363,7 @@ function renderCalendar() {
 }
 
 // ============================================
-// 💕 LỜI NHẮN YÊU THƯƠNG (80 lời nhắn cho vợ yêu)
+// 💕 LỜI NHẮN YÊU THƯƠNG (80 lời nhắn — bật/tắt được trong Cài đặt)
 // ============================================
 
 var loveMessages = [
@@ -2250,6 +3448,15 @@ var loveMessages = [
     { emoji: '🗝️', text: 'Em nắm giữ chìa khóa trái tim anh.' }
 ];
 
+function isLoveToastEnabled() {
+    try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+            return localStorage.getItem('app_love_toast') !== 'false';
+        }
+    } catch (_) {}
+    return true;
+}
+
 function showLoveToast() {
     if (!document.body) return;
     var msg = loveMessages[Math.floor(Math.random() * loveMessages.length)];
@@ -2290,7 +3497,7 @@ function showLoveToast() {
 }
 
 // ============================================
-// 🌸☀️🍁❄️ THEME SYSTEM — 4 MÙA HÀN QUỐC (ZERO-LAG)
+// 🌸☀️🍁❄️ THEME SYSTEM — 4 MÙA HÀN QUỐC + DARK MODE (ZERO-LAG)
 // ============================================
 
 var THEME_ICONS = {
@@ -2307,12 +3514,24 @@ var THEME_COLORS = {
     winter: '#2266b8'
 };
 
+var DARK_THEME_COLORS = {
+    spring: '#151116',
+    summer: '#0d161f',
+    autumn: '#17120f',
+    winter: '#0e141d'
+};
+
 var currentTheme = 'spring';
+var currentColorMode = 'auto';
 var particleContainer = null;
 
 function isSeasonEffectsEnabled() {
-    return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
-        && localStorage.getItem('app_season_effects') === 'true';
+    try {
+        return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+            && localStorage.getItem('app_season_effects') === 'true';
+    } catch (_) {
+        return false;
+    }
 }
 
 function detectSeason() {
@@ -2321,6 +3540,38 @@ function detectSeason() {
     if (month >= 5 && month <= 7) return 'summer';
     if (month >= 8 && month <= 10) return 'autumn';
     return 'winter';
+}
+
+function resolveEffectiveColorMode(pref) {
+    if (pref === 'dark') return 'dark';
+    if (pref === 'light') return 'light';
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'light';
+}
+
+function updateMetaThemeColor() {
+    var resolved = resolveEffectiveColorMode(currentColorMode);
+    var metaTheme = document.querySelector && document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+        metaTheme.setAttribute('content', resolved === 'dark' ? DARK_THEME_COLORS[currentTheme] : THEME_COLORS[currentTheme]);
+    }
+}
+
+function applyColorMode(modePref) {
+    if (modePref !== 'light' && modePref !== 'dark' && modePref !== 'auto') modePref = 'auto';
+    currentColorMode = modePref;
+    var effective = resolveEffectiveColorMode(modePref);
+    if (document.documentElement) {
+        document.documentElement.setAttribute('data-color-mode', effective);
+    }
+    if (typeof document.querySelectorAll === 'function') {
+        document.querySelectorAll('.color-mode-btn').forEach(function(btn) {
+            btn.classList.toggle('active', btn.getAttribute('data-color-mode') === modePref);
+        });
+    }
+    updateMetaThemeColor();
 }
 
 function renderSeasonParticles(theme) {
@@ -2334,7 +3585,6 @@ function renderSeasonParticles(theme) {
     particleContainer.className = 'season-particles';
     particleContainer.setAttribute('aria-hidden', 'true');
 
-    // Tiny fixed pool of 8 GPU-only nodes — ZERO setInterval, ZERO DOM churn
     var count = (typeof window !== 'undefined' && window.innerWidth < 600) ? 5 : 8;
     var symbols = {
         winter: ['❄', '❅', '✦'],
@@ -2364,8 +3614,7 @@ function applyTheme(theme) {
     if (document.documentElement) {
         document.documentElement.setAttribute('data-theme', theme);
     }
-    var metaTheme = document.querySelector && document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', THEME_COLORS[theme]);
+    updateMetaThemeColor();
 
     var btn = document.getElementById('theme-switcher-btn');
     if (btn) btn.textContent = THEME_ICONS[theme];
@@ -2378,11 +3627,78 @@ function applyTheme(theme) {
     renderSeasonParticles(theme);
 }
 
+function setupPwaInstallButtons() {
+    var menuBtn = document.getElementById('pwa-install-menu-btn');
+    var settingsWrap = document.getElementById('pwa-install-settings-wrap');
+    var settingsBtn = document.getElementById('pwa-install-settings-btn');
+
+    function syncVisibility() {
+        var available = Boolean(typeof window !== 'undefined' && window.__deferredInstallPrompt);
+        if (menuBtn) menuBtn.hidden = !available;
+        if (settingsWrap) settingsWrap.hidden = !available;
+    }
+
+    function triggerInstall() {
+        if (typeof window === 'undefined' || !window.__deferredInstallPrompt) return;
+        var promptEvent = window.__deferredInstallPrompt;
+        promptEvent.prompt();
+        promptEvent.userChoice.then(function() {
+            window.__deferredInstallPrompt = null;
+            syncVisibility();
+        });
+    }
+
+    if (menuBtn) menuBtn.addEventListener('click', triggerInstall);
+    if (settingsBtn) settingsBtn.addEventListener('click', triggerInstall);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pwa-install-available', syncVisibility);
+        window.addEventListener('pwa-install-completed', function() {
+            syncVisibility();
+            showAppToast('Đã cài đặt ứng dụng ra màn hình chính!', 'success');
+        });
+    }
+    syncVisibility();
+}
+
+function setupNetworkStatusBadge() {
+    var badge = document.getElementById('offline-badge');
+    if (!badge || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    function syncOnlineState() {
+        var offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        badge.hidden = !offline;
+    }
+    window.addEventListener('online', function() {
+        syncOnlineState();
+        showAppToast('Đã kết nối mạng — dữ liệu đang tự động đồng bộ.', 'success');
+    });
+    window.addEventListener('offline', function() {
+        syncOnlineState();
+        showAppToast('Đang ngoại tuyến — bạn vẫn có thể ghi chép bình thường.', 'error');
+    });
+    syncOnlineState();
+}
+
 function initThemeSystem() {
-    var saved = (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function')
-        ? localStorage.getItem('app_theme')
-        : null;
-    applyTheme(saved || detectSeason());
+    var savedTheme = null;
+    var savedMode = 'auto';
+    try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+            savedTheme = localStorage.getItem('app_theme');
+            savedMode = localStorage.getItem('app_color_mode') || 'auto';
+        }
+    } catch (_) {}
+
+    applyColorMode(savedMode);
+    applyTheme(savedTheme || detectSeason());
+
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        if (mq && typeof mq.addEventListener === 'function') {
+            mq.addEventListener('change', function() {
+                if (currentColorMode === 'auto') applyColorMode('auto');
+            });
+        }
+    }
 
     var btn = document.getElementById('theme-switcher-btn');
     var menu = document.getElementById('theme-menu');
@@ -2406,11 +3722,25 @@ function initThemeSystem() {
             opt.addEventListener('click', function() {
                 var theme = this.getAttribute('data-theme');
                 applyTheme(theme);
-                if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-                    localStorage.setItem('app_theme', theme);
-                }
+                try {
+                    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+                        localStorage.setItem('app_theme', theme);
+                    }
+                } catch (_) {}
                 if (menu) menu.classList.remove('show');
                 if (btn) btn.setAttribute('aria-expanded', 'false');
+            });
+        });
+
+        document.querySelectorAll('.color-mode-btn').forEach(function(modeBtn) {
+            modeBtn.addEventListener('click', function() {
+                var mode = this.getAttribute('data-color-mode');
+                applyColorMode(mode);
+                try {
+                    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+                        localStorage.setItem('app_color_mode', mode);
+                    }
+                } catch (_) {}
             });
         });
     }
@@ -2419,22 +3749,44 @@ function initThemeSystem() {
     if (effectsToggle) {
         effectsToggle.checked = isSeasonEffectsEnabled();
         effectsToggle.addEventListener('change', function() {
-            if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-                localStorage.setItem('app_season_effects', this.checked ? 'true' : 'false');
-            }
+            try {
+                if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+                    localStorage.setItem('app_season_effects', this.checked ? 'true' : 'false');
+                }
+            } catch (_) {}
             renderSeasonParticles(currentTheme);
         });
     }
+
+    var loveToggle = document.getElementById('love-toast-toggle');
+    if (loveToggle) {
+        loveToggle.checked = isLoveToastEnabled();
+        loveToggle.addEventListener('change', function() {
+            try {
+                if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+                    localStorage.setItem('app_love_toast', this.checked ? 'true' : 'false');
+                }
+            } catch (_) {}
+            showAppToast(this.checked ? 'Đã bật lời nhắn yêu thương 💕' : 'Đã tắt lời nhắn khi mở ứng dụng.', 'success');
+        });
+    }
+
+    setupPwaInstallButtons();
+    setupNetworkStatusBadge();
 }
 
 document.addEventListener('DOMContentLoaded', initThemeSystem);
 
-// Apply saved theme immediately before paint to prevent theme flash
+// Apply saved theme & color mode immediately before paint to prevent theme flash
 (function() {
-    if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function' && document.documentElement) {
-        var saved = localStorage.getItem('app_theme');
-        if (saved) document.documentElement.setAttribute('data-theme', saved);
-    }
+    try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function' && document.documentElement) {
+            var saved = localStorage.getItem('app_theme');
+            if (saved) document.documentElement.setAttribute('data-theme', saved);
+            var savedMode = localStorage.getItem('app_color_mode') || 'auto';
+            document.documentElement.setAttribute('data-color-mode', resolveEffectiveColorMode(savedMode));
+        }
+    } catch (_) {}
 })();
 
 // Zero-overhead tab visibility pause (CSS toggles display:none cleanly, no interval leak!)

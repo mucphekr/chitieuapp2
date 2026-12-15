@@ -1,15 +1,17 @@
 // Service Worker cho Sổ Tay Chi Tiêu Gia Đình
-const CACHE_NAME = 'chitieu-v2.1';
+const CACHE_NAME = 'chitieu-v2.3';
 const urlsToCache = [
-    '/',
-    '/index.html',
-    '/style.css',
-    '/themes.css',
-    '/script.js',
-    '/wallets.js',
-    '/reports.js',
-    '/manifest.json',
-    '/icons/icon.svg'
+    './',
+    './index.html',
+    './style.css',
+    './themes.css',
+    './script.js',
+    './wallets.js',
+    './reports.js',
+    './manifest.json',
+    './icons/icon.svg',
+    './icons/icon-180x180.png',
+    './icons/icon-192x192.png'
 ];
 
 self.addEventListener('install', function(event) {
@@ -43,6 +45,12 @@ self.addEventListener('activate', function(event) {
     );
 });
 
+self.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
+
 // Network First with safe GET & same-origin/http(s) guards
 self.addEventListener('fetch', function(event) {
     var request = event.request;
@@ -70,7 +78,7 @@ self.addEventListener('fetch', function(event) {
                 return caches.match(request).then(function(response) {
                     if (response) return response;
                     if (request.mode === 'navigate') {
-                        return caches.match('/index.html');
+                        return caches.match('./index.html') || caches.match('/index.html');
                     }
                 });
             })
@@ -80,7 +88,8 @@ self.addEventListener('fetch', function(event) {
 self.addEventListener('push', function(event) {
     var options = {
         body: event.data ? event.data.text() : 'Bạn có thông báo mới!',
-        icon: '/icons/icon.svg',
+        icon: './icons/icon-192x192.png',
+        badge: './icons/icon-96x96.png',
         vibrate: [100, 50, 100],
         data: { dateOfArrival: Date.now() }
     };

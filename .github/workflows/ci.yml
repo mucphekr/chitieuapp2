@@ -1,0 +1,30 @@
+name: Regression Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  unit-tests:
+    name: Node Logic & Security Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check JavaScript assets
+        run: |
+          node --check script.js
+          node --check wallets.js
+          node --check reports.js
+          node --check service-worker.js
+
+      - name: Run unit test suite
+        run: node --test tests/*.test.cjs

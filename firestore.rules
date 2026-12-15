@@ -1,0 +1,63 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Chỉ chủ sở hữu tài khoản gốc mới được đọc dữ liệu phiên bản cũ (v1) để migrate
+    function isLegacyOwner() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && (
+          request.auth.token.email == 'nbvkr97@gmail.com'
+          || request.auth.token.email.matches('.*vietnhung.*')
+        );
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['wallet', 'type', 'date', 'amount'])
+        && data.wallet is string && data.wallet.size() > 0 && data.wallet.size() <= 120
+        && data.type in ['expense', 'income', 'transfer']
+        && data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000000000
+        && (!('currency' in data) || data.currency in ['KRW', 'VND'])
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 120))
+        && (!('source' in data) || (data.source is string && data.source.size() <= 120))
+        && (!('member' in data) || (data.member is string && data.member.size() <= 80))
+        && (!('toWallet' in data) || (data.toWallet is string && data.toWallet.size() <= 120));
+    }
+
+    // Hồ sơ người dùng và toàn bộ dữ liệu cá nhân (cô lập tuyệt đối theo UID)
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /settings/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /transactions/{transactionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTransaction(request.resource.data);
+      }
+    }
+
+    // Dữ liệu phiên bản cũ (chỉ đọc bởi chủ tài khoản cũ, khóa hoàn toàn ghi mới)
+    match /transactions/{docId} {
+      allow read: if isLegacyOwner();
+      allow write: if false;
+    }
+
+    match /settings/{docId} {
+      allow read: if isLegacyOwner();
+      allow write: if false;
+    }
+  }
+}

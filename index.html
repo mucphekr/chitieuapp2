@@ -2,26 +2,41 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Sổ Tay Chi Tiêu Gia Đình</title>
 
     <!-- PWA Meta Tags -->
-    <meta name="description" content="Ứng dụng theo dõi thu nhập và chi tiêu gia đình">
-    <meta name="theme-color" content="#e05780">
+    <meta name="description" content="Ứng dụng theo dõi thu nhập, chi tiêu và ngân sách gia đình">
+    <meta name="theme-color" content="#c93b6b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Chi Tiêu">
     <meta name="application-name" content="Chi Tiêu">
-    <meta name="msapplication-TileColor" content="#e05780">
+    <meta name="msapplication-TileColor" content="#c93b6b">
     <meta name="msapplication-config" content="none">
 
     <!-- PWA Manifest -->
     <link rel="manifest" href="manifest.json">
 
-    <!-- Icons -->
+    <!-- Icons (PNG for iOS Home Screen + SVG Favicon) -->
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-    <link rel="apple-touch-icon" href="icons/icon.svg">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180x180.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152x152.png">
+
+    <!-- Pre-paint Theme & Dark Mode initialization (prevents white flash) -->
+    <script>
+        (function() {
+            try {
+                var root = document.documentElement;
+                var savedTheme = localStorage.getItem('app_theme');
+                if (savedTheme) root.setAttribute('data-theme', savedTheme);
+                var modePref = localStorage.getItem('app_color_mode') || 'auto';
+                var isDark = modePref === 'dark' || (modePref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                root.setAttribute('data-color-mode', isDark ? 'dark' : 'light');
+            } catch (_) {}
+        })();
+    </script>
 
     <!-- Vietnamese-optimized clean sans font -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -80,14 +95,14 @@
                     </label>
                     <a href="#" id="forgot-password-link" class="forgot-link">Quên mật khẩu?</a>
                 </div>
-                <button type="submit" class="auth-btn login-btn">Đăng nhập</button>
+                <button type="submit" id="login-submit-btn" class="auth-btn login-btn">Đăng nhập</button>
             </form>
 
             <!-- Register Form -->
             <form id="register-form" class="auth-form" style="display: none;">
                 <div class="form-group">
                     <label for="register-name">Tên hiển thị</label>
-                    <input type="text" id="register-name" autocomplete="name" placeholder="Ví dụ: Minh & Nhung" required>
+                    <input type="text" id="register-name" autocomplete="name" placeholder="Ví dụ: Minh &amp; Nhung" required>
                 </div>
                 <div class="form-group">
                     <label for="register-email">Email</label>
@@ -111,7 +126,7 @@
                         </button>
                     </div>
                 </div>
-                <button type="submit" class="auth-btn register-btn">Tạo tài khoản</button>
+                <button type="submit" id="register-submit-btn" class="auth-btn register-btn">Tạo tài khoản</button>
             </form>
 
             <div id="auth-error" class="auth-error" role="alert" style="display: none;"></div>
@@ -136,6 +151,7 @@
                         <h1>Sổ Tay Tài Chính</h1>
                         <span class="brand-sub">Thu chi gia đình</span>
                     </div>
+                    <span id="offline-badge" class="offline-badge" role="status" hidden title="Đang ngoại tuyến — dữ liệu sẽ tự đồng bộ khi có mạng">⚡ Ngoại tuyến</span>
                 </div>
 
                 <!-- Desktop Segmented Navigation -->
@@ -162,8 +178,15 @@
                     </button>
 
                     <div class="theme-switcher">
-                        <button type="button" class="icon-pill-btn theme-switcher-btn" id="theme-switcher-btn" title="Đổi giao diện theo mùa" aria-label="Chọn giao diện theo mùa" aria-expanded="false" aria-controls="theme-menu">🌸</button>
+                        <button type="button" class="icon-pill-btn theme-switcher-btn" id="theme-switcher-btn" title="Đổi giao diện &amp; chế độ sáng/tối" aria-label="Chọn giao diện và chế độ màu" aria-expanded="false" aria-controls="theme-menu">🌸</button>
                         <div class="theme-menu popover-menu" id="theme-menu" role="menu">
+                            <div class="popover-section-title">Chế độ màu</div>
+                            <div class="color-mode-segment" role="group" aria-label="Chọn chế độ sáng hoặc tối">
+                                <button type="button" class="color-mode-btn" data-color-mode="light">☀️ Sáng</button>
+                                <button type="button" class="color-mode-btn" data-color-mode="dark">🌙 Tối</button>
+                                <button type="button" class="color-mode-btn" data-color-mode="auto">🖥️ Tự động</button>
+                            </div>
+                            <div class="popover-divider"></div>
                             <div class="popover-section-title">Giao diện 4 mùa</div>
                             <button type="button" class="theme-option" data-theme="spring" role="menuitem">
                                 <span class="theme-option-icon">🌸</span>
@@ -206,6 +229,9 @@
                                 <span id="account-popover-email"></span>
                             </div>
                             <div class="popover-divider"></div>
+                            <button type="button" id="pwa-install-menu-btn" class="popover-action" role="menuitem" hidden>
+                                <span>📲 Cài đặt ứng dụng</span>
+                            </button>
                             <button type="button" id="logout-btn" class="popover-action danger" role="menuitem">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                                 <span>Đăng xuất</span>
@@ -240,6 +266,10 @@
                 <!-- Expandable Wallet Management Panel -->
                 <div class="wallet-management" id="wallet-management-drawer" hidden>
                     <p class="wallet-reorder-help" id="wallet-reorder-help">Kéo nút <strong>↔</strong> hoặc chọn nút <strong>↔</strong> rồi bấm phím mũi tên để đổi thứ tự ví.</p>
+                    <div id="orphan-transactions-banner" class="orphan-banner" hidden>
+                        <span id="orphan-transactions-text"></span>
+                        <button type="button" id="rescue-orphan-btn" class="compact-primary-btn">Chuyển về ví đang chọn</button>
+                    </div>
                     <form id="add-wallet-form" class="add-wallet-form">
                         <label class="visually-hidden" for="new-wallet-icon">Biểu tượng ví</label>
                         <input type="text" id="new-wallet-icon" placeholder="👛" maxlength="16" class="wallet-icon-input" aria-label="Biểu tượng ví mới">
@@ -268,7 +298,7 @@
                     <div class="section-head">
                         <div>
                             <h2>Tổng Quan Tài Chính</h2>
-                            <p class="section-caption">Toàn bộ thời gian của ví đang chọn · Kèm thống kê tháng đang xem</p>
+                            <p class="section-caption">Toàn bộ thời gian của ví đang chọn · Kèm thống kê và hạn mức tháng đang xem</p>
                         </div>
                     </div>
                     <div class="summary-grid">
@@ -296,6 +326,39 @@
                             <p id="net-balance-summary" class="kpi-value">₩0</p>
                             <div id="month-net-badge" class="kpi-sub">Chênh lệch tháng: ₩0</div>
                         </div>
+                    </div>
+
+                    <!-- Monthly Budget Progress Card -->
+                    <div id="monthly-budget-card" class="budget-card card">
+                        <div class="budget-card-row">
+                            <div class="budget-card-info">
+                                <span id="budget-card-title" class="budget-title">🎯 Hạn mức chi tiêu tháng</span>
+                                <span id="budget-card-detail" class="budget-detail">Chưa đặt hạn mức cho ví này</span>
+                            </div>
+                            <button type="button" id="toggle-quick-budget-btn" class="ghost-btn compact-btn">Đặt hạn mức</button>
+                        </div>
+                        <div id="budget-progress-wrap" class="budget-progress-wrap" hidden>
+                            <div class="budget-progress-track">
+                                <div id="budget-progress-fill" class="budget-progress-fill"></div>
+                            </div>
+                        </div>
+                        <form id="quick-budget-form" class="quick-budget-form" hidden>
+                            <select id="quick-budget-currency" aria-label="Tiền tệ hạn mức">
+                                <option value="KRW">₩ KRW</option>
+                                <option value="VND">₫ VND</option>
+                            </select>
+                            <input type="number" id="quick-budget-amount" inputmode="numeric" min="0" step="1" placeholder="Nhập hạn mức tháng (0 để tắt)">
+                            <button type="submit" class="compact-primary-btn">Lưu</button>
+                            <button type="button" id="cancel-quick-budget-btn" class="ghost-btn compact-btn">Đóng</button>
+                        </form>
+                    </div>
+
+                    <!-- Monthly Unlogged Recurring Templates Quick Bar -->
+                    <div id="recurring-due-bar" class="recurring-due-bar card" hidden>
+                        <div class="recurring-due-head">
+                            <span id="recurring-due-title">⚡ Khoản định kỳ chưa ghi trong tháng</span>
+                        </div>
+                        <div id="recurring-due-chips" class="recurring-due-chips"></div>
                     </div>
                 </section>
 
@@ -373,7 +436,7 @@
                     <div class="section-head">
                         <div>
                             <h2 id="reports-title">Tra Cứu &amp; Báo Cáo</h2>
-                            <p class="section-caption">Lọc giao dịch, xem biểu đồ chi tiêu và xuất Excel CSV</p>
+                            <p class="section-caption">Lọc giao dịch, xem biểu đồ xu hướng 6 tháng, cơ cấu danh mục và xuất Excel CSV</p>
                         </div>
                     </div>
                     <div id="reports-content" class="reports-content">
@@ -385,12 +448,12 @@
             <!-- ================= VIEW 3: SETTINGS ================= -->
             <div id="view-settings" class="app-view" data-view-panel="settings" hidden>
                 <div class="settings-grid">
-                    <!-- Categories & Sources -->
+                    <!-- Categories, Sources, Members & Recurring -->
                     <section class="controls-section card" id="controls-section">
                         <div class="section-head">
                             <div>
-                                <h2>Danh Mục &amp; Nguồn Tiền</h2>
-                                <p class="section-caption">Tùy chỉnh danh sách hiển thị khi ghi chép giao dịch</p>
+                                <h2>Danh Mục, Nguồn Tiền &amp; Định Kỳ</h2>
+                                <p class="section-caption">Tùy chỉnh danh sách hiển thị (bấm ✎ để đổi tên đồng bộ giao dịch cũ)</p>
                             </div>
                         </div>
                         <div class="control-container">
@@ -413,15 +476,64 @@
                                 </form>
                                 <div id="source-list" class="tag-list"></div>
                             </div>
+
+                            <div class="setting-block">
+                                <h3>Thành viên gia đình (Gắn thẻ người thu/chi)</h3>
+                                <form id="add-member-form" class="inline-add-form">
+                                    <label class="visually-hidden" for="new-member">Tên thành viên mới</label>
+                                    <input type="text" id="new-member" placeholder="Ví dụ: Vợ, Chồng, Chung, Con" required>
+                                    <button type="submit" class="primary-btn">Thêm</button>
+                                </form>
+                                <div id="member-list" class="tag-list"></div>
+                            </div>
+
+                            <div class="setting-block">
+                                <h3>Mẫu giao dịch định kỳ hàng tháng</h3>
+                                <p class="setting-desc">Lưu các khoản lặp lại mỗi tháng (tiền nhà, điện nước, internet, lương...) để nhắc và ghi chỉ với 1 chạm.</p>
+                                <form id="add-recurring-form" class="recurring-add-form">
+                                    <div class="form-grid-2">
+                                        <select id="rec-type" aria-label="Loại định kỳ">
+                                            <option value="expense">Chi tiêu</option>
+                                            <option value="income">Thu nhập</option>
+                                        </select>
+                                        <input type="text" id="rec-description" placeholder="Mô tả (VD: Tiền nhà)" required>
+                                    </div>
+                                    <div class="form-grid-2">
+                                        <div class="currency-amount-group compact-currency-group">
+                                            <select id="rec-currency" aria-label="Tiền tệ định kỳ">
+                                                <option value="KRW">₩ KRW</option>
+                                                <option value="VND">₫ VND</option>
+                                            </select>
+                                            <input type="number" id="rec-amount" inputmode="numeric" min="1" step="any" placeholder="Số tiền" required>
+                                        </div>
+                                        <select id="rec-day" aria-label="Ngày hàng tháng"></select>
+                                    </div>
+                                    <div class="form-grid-2">
+                                        <select id="rec-category" aria-label="Danh mục định kỳ"></select>
+                                        <select id="rec-source" aria-label="Nguồn tiền định kỳ"></select>
+                                    </div>
+                                    <button type="submit" class="primary-btn">+ Lưu mẫu định kỳ</button>
+                                </form>
+                                <div id="recurring-list" class="recurring-list"></div>
+                            </div>
                         </div>
                     </section>
 
-                    <!-- Appearance & Data Management -->
+                    <!-- Appearance, Personalization & Data Backup -->
                     <section class="card settings-side-section">
                         <div class="section-head">
                             <div>
-                                <h2>Giao Diện &amp; Dữ Liệu</h2>
-                                <p class="section-caption">Cá nhân hóa theo mùa và quản lý đồng bộ</p>
+                                <h2>Giao Diện &amp; Sao Lưu Dữ Liệu</h2>
+                                <p class="section-caption">Chế độ sáng/tối, chủ đề 4 mùa và an toàn dữ liệu</p>
+                            </div>
+                        </div>
+
+                        <div class="setting-block">
+                            <h3>Chế độ Sáng / Tối</h3>
+                            <div class="color-mode-segment settings-color-mode" role="group" aria-label="Chế độ màu giao diện">
+                                <button type="button" class="color-mode-btn" data-color-mode="light">☀️ Sáng</button>
+                                <button type="button" class="color-mode-btn" data-color-mode="dark">🌙 Tối</button>
+                                <button type="button" class="color-mode-btn" data-color-mode="auto">🖥️ Theo thiết bị</button>
                             </div>
                         </div>
 
@@ -452,8 +564,31 @@
                         </div>
 
                         <div class="setting-block">
+                            <h3>Cá nhân hóa &amp; Ứng dụng</h3>
+                            <label class="effects-toggle-row setting-toggle-row" for="love-toast-toggle">
+                                <span>💕 Lời nhắn yêu thương khi mở ứng dụng</span>
+                                <input type="checkbox" id="love-toast-toggle" checked>
+                                <span class="toggle-switch" aria-hidden="true"></span>
+                            </label>
+                            <div id="pwa-install-settings-wrap" class="pwa-install-wrap" hidden>
+                                <button type="button" id="pwa-install-settings-btn" class="secondary-btn full-width-btn">📲 Cài đặt ứng dụng ra màn hình chính</button>
+                            </div>
+                        </div>
+
+                        <div class="setting-block">
+                            <h3>Sao lưu &amp; Khôi phục toàn bộ</h3>
+                            <p class="setting-desc">Tải về toàn bộ giao dịch, ví, ngân sách và cài đặt của tất cả các ví để lưu trữ an toàn hoặc khôi phục lại bất cứ lúc nào.</p>
+                            <div class="backup-actions-stack">
+                                <button type="button" id="export-json-btn" class="secondary-btn">💾 Tải bản sao lưu đầy đủ (.json)</button>
+                                <button type="button" id="export-all-csv-btn" class="secondary-btn">📊 Xuất Excel CSV (Tất cả các ví)</button>
+                                <button type="button" id="import-json-btn" class="secondary-btn">📂 Khôi phục từ file sao lưu (.json)</button>
+                                <input type="file" id="import-json-input" accept=".json,application/json" hidden>
+                            </div>
+                        </div>
+
+                        <div class="setting-block" id="legacy-migrate-block" hidden>
                             <h3>Chuyển dữ liệu từ phiên bản cũ</h3>
-                            <p class="setting-desc">Sao chép dữ liệu giao dịch và cài đặt cũ (tài khoản vietnhung) sang tài khoản đang đăng nhập. Dữ liệu cũ vẫn được giữ nguyên.</p>
+                            <p class="setting-desc">Sao chép dữ liệu giao dịch và cài đặt cũ (tài khoản vietnhung) sang tài khoản đang đăng nhập mà không ghi đè ví mới.</p>
                             <button type="button" id="migrate-btn" class="secondary-btn migrate-btn" onclick="migrateOldData()" title="Di chuyển dữ liệu từ tài khoản cũ">📦 Nhập dữ liệu cũ</button>
                         </div>
                     </section>
@@ -514,6 +649,68 @@
             </div>
         </div>
 
+        <!-- Modal: Xóa Ví An Toàn (Không để sót dữ liệu mồ côi) -->
+        <div class="modal-overlay" id="delete-wallet-modal" role="dialog" aria-modal="true" aria-labelledby="delete-wallet-title" tabindex="-1" style="display: none;">
+            <div class="modal-content modal-sm">
+                <div class="modal-header">
+                    <h3 id="delete-wallet-title">Xóa Ví Chi Tiêu</h3>
+                    <button type="button" class="modal-close" aria-label="Đóng hộp thoại xóa ví" onclick="closeDeleteWalletModal()">✕</button>
+                </div>
+                <form id="delete-wallet-form">
+                    <input type="hidden" id="delete-wallet-id">
+                    <p id="delete-wallet-desc" class="modal-desc"></p>
+                    <div id="delete-wallet-tx-options" class="delete-wallet-options" hidden>
+                        <label class="radio-card">
+                            <input type="radio" name="delete-wallet-mode" value="move" checked>
+                            <span>Chuyển toàn bộ giao dịch sang ví khác:</span>
+                        </label>
+                        <div class="form-group" style="margin-top: 8px;">
+                            <select id="delete-wallet-target" aria-label="Chọn ví nhận giao dịch"></select>
+                        </div>
+                        <label class="radio-card danger">
+                            <input type="radio" name="delete-wallet-mode" value="purge">
+                            <span>Xóa vĩnh viễn toàn bộ giao dịch thuộc ví này</span>
+                        </label>
+                    </div>
+                    <div class="modal-actions">
+                        <button type="button" class="btn-cancel" onclick="closeDeleteWalletModal()">Hủy</button>
+                        <button type="submit" class="btn-save btn-danger">Xác nhận xóa ví</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal: Đổi Tên Danh Mục / Nguồn Tiền / Thành Viên -->
+        <div class="modal-overlay" id="rename-setting-modal" role="dialog" aria-modal="true" aria-labelledby="rename-setting-title" tabindex="-1" style="display: none;">
+            <div class="modal-content modal-sm">
+                <div class="modal-header">
+                    <h3 id="rename-setting-title">Đổi Tên</h3>
+                    <button type="button" class="modal-close" aria-label="Đóng đổi tên" onclick="closeRenameSettingModal()">✕</button>
+                </div>
+                <form id="rename-setting-form">
+                    <input type="hidden" id="rename-setting-field">
+                    <input type="hidden" id="rename-setting-tx-field">
+                    <input type="hidden" id="rename-setting-old">
+                    <div class="form-group">
+                        <label for="rename-setting-new">Tên mới</label>
+                        <input type="text" id="rename-setting-new" required>
+                    </div>
+                    <label class="checkbox-label" for="rename-setting-migrate">
+                        <input type="checkbox" id="rename-setting-migrate" checked>
+                        <span class="checkmark" aria-hidden="true"></span>
+                        <span>Cập nhật đồng bộ tất cả giao dịch cũ đang dùng tên này</span>
+                    </label>
+                    <div class="modal-actions">
+                        <button type="button" class="btn-cancel" onclick="closeRenameSettingModal()">Hủy</button>
+                        <button type="submit" class="btn-save">Lưu tên mới</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Autocomplete Datalist for Smart Description Suggestions -->
+        <datalist id="description-suggestions"></datalist>
+
         <!-- Modal: Chỉnh Sửa Giao Dịch -->
         <div class="modal-overlay" id="edit-transaction-modal" role="dialog" aria-modal="true" aria-labelledby="edit-transaction-title" tabindex="-1" style="display: none;">
             <div class="modal-content">
@@ -524,13 +721,15 @@
                 <form id="edit-transaction-form">
                     <input type="hidden" id="edit-transaction-id">
 
-                    <div class="type-segment" data-sync-select="edit-type" role="group" aria-label="Loại giao dịch">
+                    <div class="type-segment type-segment-3" data-sync-select="edit-type" role="group" aria-label="Loại giao dịch">
                         <button type="button" class="type-segment-btn active" data-value="expense">Chi tiêu</button>
                         <button type="button" class="type-segment-btn" data-value="income">Thu nhập</button>
+                        <button type="button" class="type-segment-btn" data-value="transfer">⇄ Chuyển ví</button>
                     </div>
                     <select id="edit-type" class="visually-hidden" aria-label="Loại giao dịch" required>
                         <option value="expense">Chi Tiêu</option>
                         <option value="income">Thu Nhập</option>
+                        <option value="transfer">Chuyển Ví</option>
                     </select>
 
                     <div class="form-group amount-hero-group">
@@ -540,42 +739,55 @@
                                 <option value="KRW">₩ KRW</option>
                                 <option value="VND">₫ VND</option>
                             </select>
-                            <input type="number" id="edit-amount" inputmode="numeric" step="any" placeholder="0" required>
+                            <input type="number" id="edit-amount" inputmode="numeric" min="0" step="any" placeholder="0" required>
                         </div>
-                        <div id="edit-amount-preview" class="amount-preview" aria-live="polite"></div>
+                        <div class="amount-helper-row">
+                            <span id="edit-amount-preview" class="amount-preview" aria-live="polite"></span>
+                            <div class="quick-amount-chips" id="edit-quick-chips" data-target-amount="edit-amount" data-target-currency="edit-currency" data-target-preview="edit-amount-preview" aria-label="Nhập nhanh số tiền"></div>
+                        </div>
                     </div>
 
                     <div class="form-group">
                         <label for="edit-description">Mô tả</label>
-                        <input type="text" id="edit-description" placeholder="Ví dụ: Đi siêu thị, ăn tối..." required>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="edit-date-day">Ngày giao dịch</label>
-                        <div class="date-picker-group">
-                            <select id="edit-date-day" aria-label="Ngày giao dịch" required></select>
-                            <span class="date-separator">/</span>
-                            <select id="edit-date-month" aria-label="Tháng giao dịch" required>
-                                <option value="1">01</option>
-                                <option value="2">02</option>
-                                <option value="3">03</option>
-                                <option value="4">04</option>
-                                <option value="5">05</option>
-                                <option value="6">06</option>
-                                <option value="7">07</option>
-                                <option value="8">08</option>
-                                <option value="9">09</option>
-                                <option value="10">10</option>
-                                <option value="11">11</option>
-                                <option value="12">12</option>
-                            </select>
-                            <span class="date-separator">/</span>
-                            <select id="edit-date-year" aria-label="Năm giao dịch" required></select>
-                        </div>
+                        <input type="text" id="edit-description" list="description-suggestions" placeholder="Ví dụ: Đi siêu thị, ăn tối..." required>
                     </div>
 
                     <div class="form-grid-2">
                         <div class="form-group">
+                            <label for="edit-wallet" id="edit-wallet-label">Ví chi tiêu</label>
+                            <select id="edit-wallet" required></select>
+                        </div>
+                        <div class="form-group" id="edit-to-wallet-group" hidden>
+                            <label for="edit-to-wallet">Sang ví nhận</label>
+                            <select id="edit-to-wallet"></select>
+                        </div>
+                        <div class="form-group" id="edit-date-group">
+                            <label for="edit-date-day">Ngày giao dịch</label>
+                            <div class="date-picker-group">
+                                <select id="edit-date-day" aria-label="Ngày giao dịch" required></select>
+                                <span class="date-separator">/</span>
+                                <select id="edit-date-month" aria-label="Tháng giao dịch" required>
+                                    <option value="1">01</option>
+                                    <option value="2">02</option>
+                                    <option value="3">03</option>
+                                    <option value="4">04</option>
+                                    <option value="5">05</option>
+                                    <option value="6">06</option>
+                                    <option value="7">07</option>
+                                    <option value="8">08</option>
+                                    <option value="9">09</option>
+                                    <option value="10">10</option>
+                                    <option value="11">11</option>
+                                    <option value="12">12</option>
+                                </select>
+                                <span class="date-separator">/</span>
+                                <select id="edit-date-year" aria-label="Năm giao dịch" required></select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-grid-2">
+                        <div class="form-group" id="edit-category-group">
                             <label for="edit-category">Danh mục</label>
                             <select id="edit-category" required></select>
                         </div>
@@ -583,6 +795,11 @@
                             <label for="edit-source">Nguồn tiền</label>
                             <select id="edit-source" required></select>
                         </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="edit-member">Thành viên (Tùy chọn)</label>
+                        <select id="edit-member"></select>
                     </div>
 
                     <div class="modal-actions">
@@ -602,13 +819,15 @@
                     <button type="button" class="modal-close" aria-label="Đóng form thêm giao dịch" onclick="closeAddTransactionModal()">✕</button>
                 </div>
                 <form id="add-transaction-form">
-                    <div class="type-segment" data-sync-select="type" role="group" aria-label="Loại giao dịch">
+                    <div class="type-segment type-segment-3" data-sync-select="type" role="group" aria-label="Loại giao dịch">
                         <button type="button" class="type-segment-btn active" data-value="expense">Chi tiêu</button>
                         <button type="button" class="type-segment-btn" data-value="income">Thu nhập</button>
+                        <button type="button" class="type-segment-btn" data-value="transfer">⇄ Chuyển ví</button>
                     </div>
                     <select id="type" class="visually-hidden" aria-label="Loại giao dịch" required>
                         <option value="expense">Chi Tiêu</option>
                         <option value="income">Thu Nhập</option>
+                        <option value="transfer">Chuyển Ví</option>
                     </select>
 
                     <div class="form-group amount-hero-group">
@@ -618,30 +837,35 @@
                                 <option value="KRW">₩ KRW</option>
                                 <option value="VND">₫ VND</option>
                             </select>
-                            <input type="number" id="amount" inputmode="numeric" step="any" placeholder="0" required>
+                            <input type="number" id="amount" inputmode="numeric" min="0" step="any" placeholder="0" required>
                         </div>
                         <div class="amount-helper-row">
                             <span id="add-amount-preview" class="amount-preview" aria-live="polite"></span>
-                            <div class="quick-amount-chips" aria-label="Nhập nhanh số tiền">
+                            <div class="quick-amount-chips" id="add-quick-chips" data-target-amount="amount" data-target-currency="currency" data-target-preview="add-amount-preview" aria-label="Nhập nhanh số tiền">
+                                <button type="button" class="quick-amt-chip" data-amt-add="1000">+1k</button>
                                 <button type="button" class="quick-amt-chip" data-amt-add="10000">+10k</button>
                                 <button type="button" class="quick-amt-chip" data-amt-add="50000">+50k</button>
-                                <button type="button" class="quick-amt-chip" data-amt-add="100000">+100k</button>
                                 <button type="button" class="quick-amt-chip" data-amt-mul="1000">×1000</button>
+                                <button type="button" class="quick-amt-chip is-clear" data-amt-clear="true">C</button>
                             </div>
                         </div>
                     </div>
 
                     <div class="form-group">
                         <label for="description">Mô tả</label>
-                        <input type="text" id="description" placeholder="Ví dụ: Đi chợ, tiền cà phê, lương..." required>
+                        <input type="text" id="description" list="description-suggestions" placeholder="Ví dụ: Đi chợ, tiền cà phê, lương..." required>
                     </div>
 
                     <div class="form-grid-2">
                         <div class="form-group">
-                            <label for="wallet">Ví chi tiêu</label>
+                            <label for="wallet" id="add-wallet-label">Ví chi tiêu</label>
                             <select id="wallet" required></select>
                         </div>
-                        <div class="form-group">
+                        <div class="form-group" id="to-wallet-group" hidden>
+                            <label for="to-wallet">Sang ví nhận</label>
+                            <select id="to-wallet"></select>
+                        </div>
+                        <div class="form-group" id="add-date-group">
                             <label for="date-day">Ngày</label>
                             <div class="date-picker-group">
                                 <select id="date-day" aria-label="Ngày giao dịch" required></select>
@@ -667,7 +891,7 @@
                     </div>
 
                     <div class="form-grid-2">
-                        <div class="form-group">
+                        <div class="form-group" id="add-category-group">
                             <label for="category">Danh mục</label>
                             <select id="category" required></select>
                         </div>
@@ -675,6 +899,11 @@
                             <label for="source">Nguồn tiền</label>
                             <select id="source" required></select>
                         </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="member">Thành viên (Tùy chọn)</label>
+                        <select id="member"></select>
                     </div>
 
                     <div class="modal-actions">
@@ -692,7 +921,7 @@
         </button>
 
         <footer class="app-footer">
-            <p>Sổ Tay Chi Tiêu Gia Đình · Đồng bộ trực tiếp với Firebase Firestore</p>
+            <p>Sổ Tay Chi Tiêu Gia Đình · Đồng bộ trực tiếp &amp; hỗ trợ ngoại tuyến với Firebase Firestore</p>
         </footer>
     </div><!-- End of #app-content -->
 
@@ -703,20 +932,25 @@
     <script src="wallets.js"></script>
     <script src="reports.js"></script>
 
-    <!-- PWA Service Worker -->
+    <!-- PWA Service Worker & Install Prompt Wiring -->
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function() {
-                navigator.serviceWorker.register('/service-worker.js')
+                navigator.serviceWorker.register('./service-worker.js')
                     .catch(function(error) {
                         console.log('Service Worker registration failed:', error);
                     });
             });
         }
-        let deferredPrompt;
+        window.__deferredInstallPrompt = null;
         window.addEventListener('beforeinstallprompt', function(e) {
             e.preventDefault();
-            deferredPrompt = e;
+            window.__deferredInstallPrompt = e;
+            window.dispatchEvent(new CustomEvent('pwa-install-available'));
+        });
+        window.addEventListener('appinstalled', function() {
+            window.__deferredInstallPrompt = null;
+            window.dispatchEvent(new CustomEvent('pwa-install-completed'));
         });
     </script>
 </body>

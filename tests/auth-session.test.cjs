@@ -192,3 +192,51 @@ test('default creation awaits its transaction and never overwrites existing sett
     assert.equal(writes.length, 1);
     assert.equal(writes[0].path, 'users/alice');
 });
+
+test('incremental snapshot docChanges applies added, modified and removed transactions in O(1)', () => {
+    const h = createHarness();
+    h.start();
+    signIn(h, 'alice');
+
+    function docChangesSnapshot(changes) {
+        return {
+            docChanges: () => changes.map(c => ({
+                type: c.type,
+                doc: { id: c.id, data: () => ({ ...c.data }) }
+            }))
+        };
+    }
+
+    h.subscriptions[1].next(settingsSnapshot([{ id: 'chung', name: 'Ví Chung', icon: '🏠' }]));
+    h.subscriptions[0].next(docChangesSnapshot([
+        { type: 'added', id: 'tx-1', data: { amount: 10000, description: 'Coffee' } },
+        { type: 'added', id: 'tx-2', data: { wallet: 'chung', amount: 25000, description: 'Lunch' } }
+    ]));
+    assert.deepEqual(Array.from(h.state().transactions), ['tx-1', 'tx-2']);
+
+    h.subscriptions[0].next(docChangesSnapshot([
+        { type: 'modified', id: 'tx-1', data: { wallet: 'chung', amount: 12000, description: 'Coffee XL' } },
+        { type: 'removed', id: 'tx-2', data: {} }
+    ]));
+    assert.deepEqual(Array.from(h.state().transactions), ['tx-1']);
+    const updatedAmount = vm.runInContext('transactions[0].amount', h.context);
+    assert.equal(updatedAmount, 12000);
+});
+
+test('legacy migration helpers protect privacy and merge settings non-destructively', () => {
+    const h = createHarness();
+    assert.equal(h.context.isLegacyMigrationAllowed({ email: 'stranger@example.com' }), false);
+    assert.equal(h.context.isLegacyMigrationAllowed({ email: 'nbvkr97@gmail.com' }), true);
+    assert.equal(h.context.isLegacyMigrationAllowed({ email: 'vietnhung@family.vn' }), true);
+
+    const mergedCats = Array.from(h.context.mergeUniqueStrings(['Ăn uống', 'Lương'], ['ăn uống', 'Du lịch']));
+    assert.deepEqual(mergedCats, ['Ăn uống', 'Lương', 'Du lịch']);
+
+    const mergedWallets = Array.from(h.context.mergeUniqueWallets(
+        [{ id: 'chung', icon: '🏠', name: 'Ví Chung' }, { id: 'new-w', icon: '💰', name: 'Tiết Kiệm' }],
+        [{ id: 'chung', icon: '🏠', name: 'Cũ' }, { id: 'legacy-w', icon: '💳', name: 'Thẻ Cũ' }]
+    ));
+    assert.equal(mergedWallets.length, 3);
+    assert.equal(mergedWallets[0].name, 'Ví Chung');
+    assert.equal(mergedWallets[2].id, 'legacy-w');
+});

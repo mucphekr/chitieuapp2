@@ -12,12 +12,58 @@ function resetWalletUiState() {
     announceWalletOrder('');
 }
 
+function isBrowserOffline() {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function awaitWithOfflineQueue(promise, timeoutMs) {
+    if (!isBrowserOffline()) return promise;
+    var ms = timeoutMs || 450;
+    return new Promise(function(resolve, reject) {
+        var settled = false;
+        var timer = setTimeout(function() {
+            if (!settled) {
+                settled = true;
+                resolve({ queuedOffline: true });
+            }
+        }, ms);
+        Promise.resolve(promise).then(function(res) {
+            if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                resolve(res);
+            }
+        }, function(err) {
+            if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                reject(err);
+            }
+        });
+    });
+}
+
 async function mutateSettings(mutator) {
     var token = getSessionToken();
     if (!settingsReady || !transactionsReady || !isSessionCurrent(token)) {
         throw new Error('Vui lòng đợi dữ liệu tải xong.');
     }
     var ref = getUserSettingsDoc();
+    if (isBrowserOffline() && typeof ref.set === 'function') {
+        var fallbackData = {
+            categories: Array.isArray(categories) ? categories.slice() : [],
+            sources: Array.isArray(sources) ? sources.slice() : [],
+            wallets: Array.isArray(wallets) ? wallets.slice() : [],
+            members: typeof members !== 'undefined' && Array.isArray(members) ? members.slice() : [],
+            budgets: typeof budgets !== 'undefined' && budgets ? Object.assign({}, budgets) : {},
+            recurring: typeof recurringTemplates !== 'undefined' && Array.isArray(recurringTemplates) ? recurringTemplates.slice() : []
+        };
+        var offlinePatch = mutator(fallbackData);
+        if (offlinePatch) {
+            await awaitWithOfflineQueue(ref.set(offlinePatch, { merge: true }));
+        }
+        return;
+    }
     return db.runTransaction(async function(transaction) {
         var snapshot = await transaction.get(ref);
         if (!isSessionCurrent(token)) throw new Error('Phiên đăng nhập đã thay đổi.');
@@ -49,13 +95,16 @@ async function runSettingsAction(form, action, onSuccess) {
     try {
         await action();
         if (!isSessionCurrent(token)) return false;
-        showSettingsStatus('Đã lưu thay đổi.');
+        showSettingsStatus(isBrowserOffline() ? 'Đã lưu tạm (sẽ tự đồng bộ khi có mạng).' : 'Đã lưu thay đổi.');
         if (onSuccess) onSuccess();
         return true;
     } catch (error) {
         if (isSessionCurrent(token)) {
             pendingWalletSelection = null;
             showSettingsStatus('Không lưu được: ' + error.message, true);
+            if (typeof showAppToast === 'function') {
+                showAppToast('Không lưu được: ' + error.message, 'error');
+            }
         }
         return false;
     } finally {
@@ -67,15 +116,31 @@ async function runSettingsAction(form, action, onSuccess) {
     }
 }
 
+function normalizeTagCompare(val) {
+    return String(val || '').trim().toLocaleLowerCase('vi');
+}
+
 async function addSettingValue(field, value, form) {
+    var trimmed = String(value || '').trim();
+    if (!trimmed) return false;
     return runSettingsAction(form, function() {
         return mutateSettings(function(data) {
-            var values = data[field] || [];
+            var values = Array.isArray(data[field]) ? data[field] : [];
+            var targetNorm = normalizeTagCompare(trimmed);
+            var exists = values.some(function(item) {
+                return normalizeTagCompare(item) === targetNorm;
+            });
+            if (exists) {
+                throw new Error('"' + trimmed + '" đã tồn tại trong danh sách.');
+            }
             var patch = {};
-            patch[field] = values.includes(value) ? values : values.concat(value);
+            patch[field] = values.concat(trimmed);
             return patch;
         });
-    }, function() { form.reset(); });
+    }, function() {
+        if (form && typeof form.reset === 'function') form.reset();
+        if (typeof showAppToast === 'function') showAppToast('Đã thêm "' + trimmed + '".', 'success');
+    });
 }
 
 async function removeSettingValue(field, value) {
@@ -85,6 +150,106 @@ async function removeSettingValue(field, value) {
             patch[field] = (data[field] || []).filter(function(item) { return item !== value; });
             return patch;
         });
+    }, function() {
+        if (typeof showAppToast === 'function') showAppToast('Đã xóa "' + value + '".', 'success');
+    });
+}
+
+async function batchUpdateTransactionsField(filterFn, buildUpdateFn) {
+    var col = typeof getUserTransactionsCol === 'function' ? getUserTransactionsCol() : null;
+    if (!col || !Array.isArray(transactions)) return 0;
+    var targets = transactions.filter(filterFn);
+    if (!targets.length) return 0;
+
+    if (typeof db.batch !== 'function') {
+        for (var i = 0; i < targets.length; i++) {
+            var patch = buildUpdateFn(targets[i]);
+            if (patch === null) {
+                await awaitWithOfflineQueue(col.doc(targets[i].id).delete());
+            } else {
+                await awaitWithOfflineQueue(col.doc(targets[i].id).update(patch));
+            }
+        }
+        return targets.length;
+    }
+
+    var batch = db.batch();
+    var countInBatch = 0;
+    var commits = [];
+    targets.forEach(function(tx) {
+        var ref = col.doc(tx.id);
+        var patch = buildUpdateFn(tx);
+        if (patch === null) {
+            batch.delete(ref);
+        } else {
+            batch.update(ref, patch);
+        }
+        countInBatch++;
+        if (countInBatch >= 450) {
+            commits.push(awaitWithOfflineQueue(batch.commit()));
+            batch = db.batch();
+            countInBatch = 0;
+        }
+    });
+    if (countInBatch > 0) {
+        commits.push(awaitWithOfflineQueue(batch.commit()));
+    }
+    await Promise.all(commits);
+    return targets.length;
+}
+
+async function renameSettingValue(field, txField, oldName, newName, migrateExisting, form) {
+    var trimmed = String(newName || '').trim();
+    if (!trimmed || trimmed === oldName) return false;
+    var updatedTxCount = 0;
+    return runSettingsAction(form, async function() {
+        await mutateSettings(function(data) {
+            var values = Array.isArray(data[field]) ? data[field] : [];
+            var targetNorm = normalizeTagCompare(trimmed);
+            var oldNorm = normalizeTagCompare(oldName);
+            var replaced = [];
+            var seen = new Set();
+            values.forEach(function(item) {
+                var nextVal = normalizeTagCompare(item) === oldNorm ? trimmed : item;
+                var norm = normalizeTagCompare(nextVal);
+                if (!seen.has(norm)) {
+                    seen.add(norm);
+                    replaced.push(nextVal);
+                }
+            });
+            if (!seen.has(targetNorm)) replaced.push(trimmed);
+            var patch = {};
+            patch[field] = replaced;
+
+            // Also rename inside recurring templates if applicable
+            if (txField && Array.isArray(data.recurring)) {
+                patch.recurring = data.recurring.map(function(tpl) {
+                    if (tpl && tpl[txField] === oldName) {
+                        var copy = Object.assign({}, tpl);
+                        copy[txField] = trimmed;
+                        return copy;
+                    }
+                    return tpl;
+                });
+            }
+            return patch;
+        });
+
+        if (migrateExisting && txField) {
+            updatedTxCount = await batchUpdateTransactionsField(
+                function(tx) { return tx[txField] === oldName; },
+                function() {
+                    var patch = {};
+                    patch[txField] = trimmed;
+                    return patch;
+                }
+            );
+        }
+    }, function() {
+        if (typeof showAppToast === 'function') {
+            var extra = updatedTxCount > 0 ? (' (đã cập nhật ' + updatedTxCount + ' giao dịch)') : '';
+            showAppToast('Đã đổi "' + oldName + '" → "' + trimmed + '"' + extra + '.', 'success');
+        }
     });
 }
 
@@ -210,10 +375,12 @@ function cancelWalletDrag() {
     document.removeEventListener('pointerup', finishWalletDrag);
     document.removeEventListener('pointercancel', cancelWalletDrag);
     document.removeEventListener('keydown', cancelWalletDragOnEscape);
-    walletTabsContainer.querySelectorAll('.is-dragging, .is-drop-target').forEach(function(item) {
-        item.classList.remove('is-dragging', 'is-drop-target');
-        delete item.dataset.dropPosition;
-    });
+    if (walletTabsContainer && typeof walletTabsContainer.querySelectorAll === 'function') {
+        walletTabsContainer.querySelectorAll('.is-dragging, .is-drop-target').forEach(function(item) {
+            item.classList.remove('is-dragging', 'is-drop-target');
+            delete item.dataset.dropPosition;
+        });
+    }
 }
 
 function isTouchViewport() {
@@ -275,13 +442,16 @@ function hideAppModal(id, restoreFocus) {
 }
 
 document.addEventListener('keydown', function(event) {
-    var modal = Array.from(document.querySelectorAll('.modal-overlay')).find(function(item) { return item.style.display === 'flex'; });
+    var modals = Array.from(document.querySelectorAll('.modal-overlay')).filter(function(item) { return item.style.display === 'flex'; });
+    var modal = modals[modals.length - 1];
     if (!modal) return;
     if (event.key === 'Escape') {
         event.preventDefault();
         hideAppModal(modal.id);
     } else if (event.key === 'Tab') {
-        var controls = Array.from(modal.querySelectorAll('button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), [tabindex="0"]'));
+        var controls = Array.from(modal.querySelectorAll('button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(.visually-hidden):not(:disabled), [tabindex="0"]')).filter(function(el) {
+            return !el.closest('[hidden]');
+        });
         if (!controls.length) { event.preventDefault(); return; }
         var first = controls[0];
         var last = controls[controls.length - 1];

@@ -231,3 +231,81 @@ test('multi-currency totals separate KRW and VND instead of mixing raw numbers',
     assert.equal(app.formatCompactCurrency(50000, 'KRW'), '₩50k');
     assert.equal(app.formatCompactCurrency(1500000, 'VND'), '1.5M₫');
 });
+
+test('internal wallet transfers adjust wallet net balances without inflating income or expense', () => {
+    const { context: app } = fixture();
+    app.wallets = [
+        { id: 'first-wallet', name: 'Ví Chung', icon: '🏠' },
+        { id: 'saving-wallet', name: 'Tiết Kiệm', icon: '💰' }
+    ];
+    app.transactions = [
+        { id: 'inc-1', wallet: 'first-wallet', date: '2026-01-05', type: 'income', amount: 1000000, currency: 'KRW', description: 'Lương', category: 'Lương', source: 'Bank' },
+        { id: 'tr-1', wallet: 'first-wallet', toWallet: 'saving-wallet', date: '2026-01-06', type: 'transfer', amount: 300000, currency: 'KRW', description: 'Chuyển tiết kiệm', category: 'Chuyển ví', source: 'Bank' }
+    ];
+
+    app.currentWallet = 'first-wallet';
+    const fromAgg = app.aggregateByCurrency(app.getFilteredTransactions(), 'first-wallet');
+    assert.equal(fromAgg.map.KRW.income, 1000000);
+    assert.equal(fromAgg.map.KRW.expense, 0);
+    assert.equal(fromAgg.map.KRW.net, 700000);
+
+    app.currentWallet = 'saving-wallet';
+    const toAgg = app.aggregateByCurrency(app.getFilteredTransactions(), 'saving-wallet');
+    assert.equal(toAgg.map.KRW.income, 0);
+    assert.equal(toAgg.map.KRW.expense, 0);
+    assert.equal(toAgg.map.KRW.net, 300000);
+});
+
+test('editing a transaction allows moving it to a different wallet', async () => {
+    const { context: app, document, state } = fixture();
+    app.wallets = [
+        { id: 'first-wallet', name: 'Ví Chung', icon: '🏠' },
+        { id: 'second-wallet', name: 'Cá Nhân', icon: '👤' }
+    ];
+    app.transactions = [
+        { id: 'tx-move', wallet: 'first-wallet', type: 'expense', date: '2026-01-15', amount: 25000, currency: 'KRW', description: 'Sách', category: 'New', source: 'Cash' }
+    ];
+    app.openEditTransactionModal('tx-move');
+    assert.equal(document.getElementById('edit-wallet').value, 'first-wallet');
+    document.getElementById('edit-wallet').value = 'second-wallet';
+    await app.handleEditTransaction({ target: document.getElementById('edit-transaction-form'), preventDefault() {} });
+    assert.equal(state.updated[0].data.wallet, 'second-wallet');
+});
+
+test('monthly budget progress tracks warning and over-budget states for the active currency only', () => {
+    const { context: app, document } = fixture();
+    app.budgets = { 'first-wallet': { amount: 100000, currency: 'KRW' } };
+    const monthItems = [
+        { type: 'expense', amount: 85000, currency: 'KRW', date: '2026-01-10' },
+        { type: 'expense', amount: 500000, currency: 'VND', date: '2026-01-10' }
+    ];
+    app.renderMonthlyBudgetProgress(monthItems, 'Tháng 1');
+    assert.ok(document.getElementById('budget-card-detail').textContent.includes('85%'));
+    assert.ok(document.getElementById('budget-progress-fill').className.includes('is-warning'));
+
+    monthItems.push({ type: 'expense', amount: 30000, currency: 'KRW', date: '2026-01-12' });
+    app.renderMonthlyBudgetProgress(monthItems, 'Tháng 1');
+    assert.ok(document.getElementById('budget-card-detail').textContent.includes('Vượt hạn mức'));
+    assert.ok(document.getElementById('budget-progress-fill').className.includes('is-over'));
+});
+
+test('CSV export neutralizes formula injection prefixes, carriage returns, and filters by member', () => {
+    const { context: app } = fixture();
+    assert.equal(app.csvEscape('=SUM(A1:A5)'), "'=SUM(A1:A5)");
+    assert.equal(app.csvEscape('+821012345678'), "'+821012345678");
+    assert.equal(app.csvEscape('-50000, nợ cũ'), "\"'-50000, nợ cũ\"");
+    assert.equal(app.csvEscape('Line 1\r\nLine 2'), '"Line 1\r\nLine 2"');
+
+    app.transactions = [
+        { id: 'm1', wallet: 'first-wallet', date: '2026-01-10', type: 'expense', amount: 150000, currency: 'KRW', description: 'Siêu thị', category: 'Mua sắm KR', source: 'Cash', member: 'Vợ' },
+        { id: 'm2', wallet: 'first-wallet', date: '2026-01-11', type: 'expense', amount: 200000, currency: 'VND', description: 'Cà phê VN', category: 'Cafe VN', source: 'Cash', member: 'Chồng' }
+    ];
+    assert.equal(app.getReportTransactions(app.getFilteredTransactions(), { period: 'all', member: 'Vợ', query: '' }).length, 1);
+
+    app.initializeReports();
+    app.reportState.period = 'all';
+    app.renderReports();
+    // ₩150,000 outranks 200,000₫ (~₩11,111) in category breakdown sort
+    const firstCategoryRow = app.reportDom.breakdown.children[1];
+    assert.ok(firstCategoryRow.textContent.includes('Mua sắm KR'));
+});

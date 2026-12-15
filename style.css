@@ -156,6 +156,10 @@ select {
     cursor: pointer;
 }
 
+[data-color-mode="dark"] select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23cbbac3' viewBox='0 0 16 16'%3E%3Cpath d='M4.2 6l3.8 4 3.8-4z'/%3E%3C/svg%3E");
+}
+
 button:disabled {
     opacity: 0.55;
     cursor: not-allowed;
@@ -2397,15 +2401,21 @@ button.calendar-day.current-month.selected {
     border: 1px solid var(--border);
 }
 
+.type-segment.type-segment-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .type-segment-btn {
     min-height: 38px;
     border: none;
     border-radius: 9px;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     font-weight: 700;
     cursor: pointer;
+    padding: 0 6px;
+    white-space: nowrap;
     transition: background-color 0.12s ease, color 0.12s ease;
 }
 
@@ -2416,6 +2426,11 @@ button.calendar-day.current-month.selected {
 
 .type-segment-btn.active[data-value="income"] {
     background: var(--income);
+    color: #ffffff;
+}
+
+.type-segment-btn.active[data-value="transfer"] {
+    background: var(--transfer);
     color: #ffffff;
 }
 
@@ -3071,5 +3086,532 @@ button.calendar-day.current-month.selected {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+}
+
+/* ============================================
+   UPGRADED FEATURES: DARK MODE, BUDGET, TRANSFER,
+   RECURRING, TAG RENAME, BACKUP & 6-MONTH TREND
+   ============================================ */
+
+.offline-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--warning-bg);
+    color: var(--warning);
+    border: 1px solid var(--warning-border);
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.color-mode-segment {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    margin: 2px 4px 4px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.settings-color-mode {
+    margin: 0;
+}
+
+.color-mode-btn {
+    min-height: 34px;
+    padding: 0 6px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.color-mode-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+}
+
+.color-mode-btn.active {
+    background: var(--accent);
+    color: var(--accent-on);
+    font-weight: 700;
+}
+
+/* Orphaned Transactions Rescue Banner */
+.orphan-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-radius: var(--radius-md);
+    background: var(--warning-bg);
+    border: 1px solid var(--warning-border);
+    color: var(--warning);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+/* Monthly Budget Card */
+.budget-card {
+    margin-top: 12px;
+    padding: 12px 16px;
+}
+
+.budget-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.budget-card-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.budget-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.budget-detail {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.budget-detail.is-warning {
+    color: var(--warning);
+}
+
+.budget-detail.is-over {
+    color: var(--expense);
+    font-weight: 700;
+}
+
+.budget-progress-wrap {
+    margin-top: 10px;
+}
+
+.budget-progress-track {
+    width: 100%;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    overflow: hidden;
+}
+
+.budget-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--income);
+    transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.budget-progress-fill.is-warning {
+    background: var(--warning);
+}
+
+.budget-progress-fill.is-over {
+    background: var(--expense);
+}
+
+.quick-budget-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+}
+
+.quick-budget-form select {
+    width: auto;
+    min-width: 94px;
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.quick-budget-form input {
+    flex: 1 1 160px;
+    min-height: 38px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+/* Recurring Due Quick Bar on Dashboard */
+.recurring-due-bar {
+    margin-top: 10px;
+    padding: 11px 14px;
+    background: var(--bg-subtle);
+}
+
+.recurring-due-head {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+}
+
+.recurring-due-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.recurring-due-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.recurring-due-chip:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-soft-text);
+}
+
+/* Settings Recurring Form & List */
+.recurring-add-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.compact-currency-group input {
+    font-size: 1rem !important;
+    font-weight: 700;
+}
+
+.recurring-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.recurring-list:empty {
+    display: none;
+}
+
+.recurring-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+}
+
+.recurring-item-info {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.recurring-item-title {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.recurring-item-meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.recurring-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Tag Edit (Rename) Button */
+.tag-list .edit-tag {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tag-list .edit-tag:hover {
+    background: var(--accent-soft);
+    color: var(--accent-soft-text);
+}
+
+/* Transfer Transaction Styling */
+.transaction-card.transfer .transaction-icon {
+    background: var(--transfer-bg);
+    border: 1px solid var(--transfer-border);
+    color: var(--transfer);
+}
+
+.transaction-card.transfer .transaction-amount {
+    color: var(--transfer);
+}
+
+.transaction-meta span.member-badge {
+    background: var(--accent-soft);
+    color: var(--accent-soft-text);
+    border-color: transparent;
+    font-weight: 600;
+}
+
+.quick-amt-chip.is-clear {
+    color: var(--expense);
+    border-color: var(--expense-border);
+}
+
+.quick-amt-chip.is-clear:hover {
+    background: var(--expense-bg);
+    border-color: var(--expense);
+}
+
+/* Settings Toggles, Backup Stack & Delete Wallet Modal */
+.setting-toggle-row {
+    padding: 6px 4px;
+}
+
+.pwa-install-wrap {
+    margin-top: 10px;
+}
+
+.full-width-btn {
+    width: 100%;
+}
+
+.backup-actions-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.backup-actions-stack .secondary-btn {
+    justify-content: flex-start;
+}
+
+.modal-desc {
+    margin: 0 0 12px;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.delete-wallet-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+}
+
+.radio-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.radio-card.danger {
+    color: var(--expense);
+    margin-top: 4px;
+}
+
+.btn-save.btn-danger {
+    background: var(--expense);
+    color: #ffffff;
+}
+
+.btn-save.btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+}
+
+/* Undo Button inside App Toast */
+.app-toast-action {
+    margin-left: auto;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid currentColor;
+    background: transparent;
+    color: inherit;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.app-toast-action:hover {
+    background: rgba(127, 127, 127, 0.14);
+}
+
+/* 6-Month Trend Bar Chart in Reports */
+.report-trend-section {
+    padding: 16px;
+    margin-bottom: 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-page);
+}
+
+.trend-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.trend-legend-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    margin-right: 4px;
+}
+
+.trend-legend-dot.income { background: var(--income); }
+.trend-legend-dot.expense { background: var(--expense); }
+
+.trend-bars-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+    margin-top: 12px;
+    padding-top: 8px;
+}
+
+.trend-month-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    cursor: pointer;
+    padding: 6px 4px;
+    border-radius: var(--radius-sm);
+    transition: background-color 0.12s ease;
+}
+
+.trend-month-col:hover,
+.trend-month-col.active {
+    background: var(--bg-subtle);
+}
+
+.trend-pair {
+    width: 100%;
+    height: 110px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+    border-bottom: 1px solid var(--border-strong);
+    padding: 0 2px;
+}
+
+.trend-bar {
+    flex: 0 1 16px;
+    min-width: 8px;
+    border-radius: 4px 4px 0 0;
+    transition: height 0.25s ease;
+}
+
+.trend-bar.income {
+    background: var(--income);
+}
+
+.trend-bar.expense {
+    background: var(--expense);
+}
+
+.trend-month-label {
+    font-size: 0.73rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.trend-month-net {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
+}
+
+.trend-month-net.positive { color: var(--income); }
+.trend-month-net.negative { color: var(--expense); }
+
+@media (max-width: 480px) {
+    .offline-badge {
+        display: none;
+    }
+
+    .trend-bars-grid {
+        gap: 4px;
+    }
+
+    .trend-pair {
+        height: 92px;
+        gap: 3px;
+    }
+
+    .type-segment-btn {
+        font-size: 0.78rem;
+        padding: 0 4px;
     }
 }

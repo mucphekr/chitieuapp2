@@ -1,10 +1,12 @@
 /* ============================================
-   4 KOREAN SEASONS — SEMANTIC DESIGN TOKENS
+   4 KOREAN SEASONS — SEMANTIC DESIGN TOKENS (LIGHT & DARK)
    High-contrast (WCAG AA+), lightweight, zero backdrop-filter lag
    ============================================ */
 
 :root,
 [data-theme="spring"] {
+    color-scheme: light;
+
     --bg-page: #fdf8fa;
     --bg-card: #ffffff;
     --bg-subtle: #f9f1f4;
@@ -33,6 +35,14 @@
     --balance: #5946b2;
     --balance-bg: #f2f0fc;
     --balance-border: #d8d1f7;
+
+    --transfer: #0369a1;
+    --transfer-bg: #e8f5fe;
+    --transfer-border: #bae0fd;
+
+    --warning: #b45309;
+    --warning-bg: #fef7e6;
+    --warning-border: #f8d99b;
 
     --today-ring: #c93b6b;
     --focus-ring: #9d244e;
@@ -78,6 +88,10 @@
     --balance-bg: #e7f4fb;
     --balance-border: #b5dcf0;
 
+    --transfer: #0f766e;
+    --transfer-bg: #e6f7f5;
+    --transfer-border: #a7e4dd;
+
     --today-ring: #0277b5;
     --focus-ring: #015585;
 
@@ -116,6 +130,10 @@
     --balance: #8a561e;
     --balance-bg: #fbf3e6;
     --balance-border: #ebd4b0;
+
+    --transfer: #0369a1;
+    --transfer-bg: #e8f5fe;
+    --transfer-border: #bae0fd;
 
     --today-ring: #c24b24;
     --focus-ring: #963414;
@@ -156,6 +174,10 @@
     --balance-bg: #ecf0fb;
     --balance-border: #c4d0f2;
 
+    --transfer: #0e7490;
+    --transfer-bg: #e6f7fa;
+    --transfer-border: #afe5f0;
+
     --today-ring: #2266b8;
     --focus-ring: #174c8c;
 
@@ -164,11 +186,153 @@
     --shadow-md: 0 10px 28px rgba(20, 37, 56, 0.12);
 }
 
+/* ============================================
+   🌙 DARK MODE — 4 KOREAN SEASONS NIGHT PALETTES
+   ============================================ */
+
+[data-color-mode="dark"] {
+    color-scheme: dark;
+
+    --income: #34d399;
+    --income-bg: rgba(16, 185, 129, 0.14);
+    --income-border: rgba(52, 211, 153, 0.34);
+
+    --expense: #fb7185;
+    --expense-bg: rgba(244, 63, 94, 0.14);
+    --expense-border: rgba(251, 113, 133, 0.34);
+
+    --transfer: #38bdf8;
+    --transfer-bg: rgba(56, 189, 248, 0.14);
+    --transfer-border: rgba(56, 189, 248, 0.34);
+
+    --warning: #fbbf24;
+    --warning-bg: rgba(245, 158, 11, 0.15);
+    --warning-border: rgba(251, 191, 36, 0.35);
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.42);
+    --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+/* 🌸 Spring Night */
+[data-color-mode="dark"],
+[data-theme="spring"][data-color-mode="dark"] {
+    --bg-page: #151116;
+    --bg-card: #1e1820;
+    --bg-subtle: #271f2a;
+    --bg-hover: #322736;
+    --border: #362b3a;
+    --border-strong: #4e3d54;
+
+    --text-primary: #f7eff3;
+    --text-secondary: #cbbac3;
+    --text-muted: #9e8a95;
+
+    --accent: #e65c8a;
+    --accent-hover: #f0749d;
+    --accent-soft: rgba(230, 92, 138, 0.18);
+    --accent-soft-text: #f9a8c4;
+    --accent-on: #ffffff;
+
+    --balance: #a78bfa;
+    --balance-bg: rgba(167, 139, 250, 0.15);
+    --balance-border: rgba(167, 139, 250, 0.34);
+
+    --today-ring: #e65c8a;
+    --focus-ring: #f48fb1;
+}
+
+/* ☀️ Summer Night */
+[data-theme="summer"][data-color-mode="dark"] {
+    --bg-page: #0d161f;
+    --bg-card: #14212e;
+    --bg-subtle: #1b2c3d;
+    --bg-hover: #23384d;
+    --border: #253b50;
+    --border-strong: #365573;
+
+    --text-primary: #ecf5fc;
+    --text-secondary: #b4cadb;
+    --text-muted: #84a1b8;
+
+    --accent: #299fd9;
+    --accent-hover: #47b3e8;
+    --accent-soft: rgba(41, 159, 217, 0.18);
+    --accent-soft-text: #7dd3fc;
+    --accent-on: #ffffff;
+
+    --balance: #38bdf8;
+    --balance-bg: rgba(56, 189, 248, 0.15);
+    --balance-border: rgba(56, 189, 248, 0.34);
+
+    --today-ring: #299fd9;
+    --focus-ring: #7dd3fc;
+}
+
+/* 🍁 Autumn Night */
+[data-theme="autumn"][data-color-mode="dark"] {
+    --bg-page: #17120f;
+    --bg-card: #211a16;
+    --bg-subtle: #2b221c;
+    --bg-hover: #382c24;
+    --border: #3b2e26;
+    --border-strong: #574337;
+
+    --text-primary: #f8f0e8;
+    --text-secondary: #d1bfb0;
+    --text-muted: #a38e7d;
+
+    --accent: #e0683f;
+    --accent-hover: #eb7d57;
+    --accent-soft: rgba(224, 104, 63, 0.19);
+    --accent-soft-text: #fdba9b;
+    --accent-on: #ffffff;
+
+    --balance: #fbbf24;
+    --balance-bg: rgba(251, 191, 36, 0.14);
+    --balance-border: rgba(251, 191, 36, 0.34);
+
+    --today-ring: #e0683f;
+    --focus-ring: #fdba9b;
+}
+
+/* ❄️ Winter Night */
+[data-theme="winter"][data-color-mode="dark"] {
+    --bg-page: #0e141d;
+    --bg-card: #161f2c;
+    --bg-subtle: #1e2a3b;
+    --bg-hover: #27364c;
+    --border: #29394f;
+    --border-strong: #3c5373;
+
+    --text-primary: #edf3fa;
+    --text-secondary: #b7c7db;
+    --text-muted: #869bb5;
+
+    --accent: #4689db;
+    --accent-hover: #5e9ce8;
+    --accent-soft: rgba(70, 137, 219, 0.2);
+    --accent-soft-text: #93c5fd;
+    --accent-on: #ffffff;
+
+    --balance: #818cf8;
+    --balance-bg: rgba(129, 140, 248, 0.15);
+    --balance-border: rgba(129, 140, 248, 0.34);
+
+    --today-ring: #4689db;
+    --focus-ring: #93c5fd;
+}
+
 /* Theme preview swatches in Settings */
 .swatch-spring { background: #fdecf2; color: #c93b6b; }
 .swatch-summer { background: #e3f4fc; color: #0277b5; }
 .swatch-autumn { background: #fdefe8; color: #c24b24; }
 .swatch-winter { background: #e6f0fc; color: #2266b8; }
+
+[data-color-mode="dark"] .swatch-spring { background: rgba(230, 92, 138, 0.22); color: #f9a8c4; }
+[data-color-mode="dark"] .swatch-summer { background: rgba(41, 159, 217, 0.22); color: #7dd3fc; }
+[data-color-mode="dark"] .swatch-autumn { background: rgba(224, 104, 63, 0.22); color: #fdba9b; }
+[data-color-mode="dark"] .swatch-winter { background: rgba(70, 137, 219, 0.22); color: #93c5fd; }
 
 /* ============================================
    OPTIONAL ULTRA-LIGHTWEIGHT SEASONAL AMBIENT
