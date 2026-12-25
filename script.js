@@ -1844,6 +1844,8 @@ function formatCompactCurrency(amount, currency) {
     var text;
     if (abs >= 1000000000) {
         text = (abs / 1000000000).toFixed(1).replace(/\.0$/, '') + 'B';
+    } else if (abs >= 100000000) {
+        text = Math.floor(abs / 1000000) + 'M';
     } else if (abs >= 1000000) {
         text = (abs / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
     } else if (abs >= 10000) {

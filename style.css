@@ -8,6 +8,8 @@
 }
 
 html {
+    --content-width: 1180px;
+    --page-gutter: 12px;
     -webkit-text-size-adjust: 100%;
     overflow-x: clip;
 }
@@ -16,6 +18,7 @@ body {
     margin: 0;
     padding: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: clip;
     font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-size: 14px;
@@ -135,8 +138,14 @@ select {
     -webkit-appearance: none;
 }
 
+input,
+select {
+    text-overflow: ellipsis;
+}
+
 input::placeholder,
 textarea::placeholder {
+    text-overflow: ellipsis;
     color: var(--text-muted);
 }
 
@@ -552,6 +561,7 @@ button:disabled {
 
 .app-shell {
     min-height: 100vh;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
 }
@@ -566,9 +576,9 @@ button:disabled {
 }
 
 .header-inner {
-    max-width: 1180px;
+    max-width: var(--content-width);
     margin: 0 auto;
-    padding: 10px 16px;
+    padding: 10px max(var(--page-gutter), env(safe-area-inset-right, 0px)) 10px max(var(--page-gutter), env(safe-area-inset-left, 0px));
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -632,6 +642,7 @@ button:disabled {
     gap: 6px;
     height: 34px;
     padding: 0 14px;
+    white-space: nowrap;
     border: none;
     border-radius: 8px;
     background: transparent;
@@ -732,6 +743,10 @@ button:disabled {
 }
 
 /* Popover menus (Theme + Account) */
+.theme-menu {
+    width: 290px;
+}
+
 .theme-switcher,
 .account-menu {
     position: relative;
@@ -742,6 +757,9 @@ button:disabled {
     top: calc(100% + 8px);
     right: 0;
     min-width: 220px;
+    max-height: calc(100vh - 80px);
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
     padding: 8px;
     background: var(--bg-card);
     border: 1px solid var(--border);
@@ -923,9 +941,9 @@ button:disabled {
 .app-main {
     flex: 1;
     width: 100%;
-    max-width: 1180px;
+    max-width: var(--content-width);
     margin: 0 auto;
-    padding: 14px 12px 92px;
+    padding: 14px max(var(--page-gutter), env(safe-area-inset-right, 0px)) 12px max(var(--page-gutter), env(safe-area-inset-left, 0px));
 }
 
 .app-status {
@@ -1350,7 +1368,7 @@ button:disabled {
 .calendar-month-strip {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px 18px;
     margin-bottom: 12px;
     padding: 8px 12px;
     border-radius: var(--radius-md);
@@ -1475,7 +1493,6 @@ button.calendar-day.current-month.selected {
     font-size: 0.65rem;
     font-weight: 700;
     line-height: 1.25;
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -2019,7 +2036,7 @@ button.calendar-day.current-month.selected {
 
 .pie-chart-hole small {
     display: block;
-    font-size: 0.72em;
+    font-size: 0.9em;
     font-weight: 600;
     color: var(--text-muted);
     margin-bottom: 2px;
@@ -2187,7 +2204,6 @@ button.calendar-day.current-month.selected {
 .control-container {
     display: flex;
     flex-direction: column;
-    gap: 18px;
 }
 
 .setting-block {
@@ -2386,7 +2402,13 @@ button.calendar-day.current-month.selected {
 }
 
 .modal-content form {
-    padding: 16px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    padding: 16px 18px 0;
+}
+
+.modal-content .form-grid-2 {
+    row-gap: 0;
 }
 
 /* Segmented Expense / Income Toggle */
@@ -2543,10 +2565,32 @@ button.calendar-day.current-month.selected {
     font-size: 0.9rem;
 }
 
+/* Buttons (and the save status right above them) stay visible while the form scrolls */
 .modal-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    order: 2;
     display: flex;
     gap: 10px;
-    margin-top: 18px;
+    margin: 4px -18px 0;
+    padding: 12px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-card);
+}
+
+.modal-content .form-status {
+    position: sticky;
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    z-index: 2;
+    order: 1;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+}
+
+.modal-content .form-status.error {
+    background: linear-gradient(var(--expense-bg), var(--expense-bg)) var(--bg-card);
 }
 
 .modal-actions button {
@@ -2603,7 +2647,8 @@ button.calendar-day.current-month.selected {
     grid-template-columns: repeat(3, 1fr);
     background: var(--bg-card);
     border-top: 1px solid var(--border);
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    /* Right side is reserved for the add button so it never covers page content */
+    padding: 6px calc(76px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
     box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.04);
 }
 
@@ -2630,11 +2675,11 @@ button.calendar-day.current-month.selected {
 
 .fab-button {
     position: fixed;
-    right: 16px;
-    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    bottom: calc(5px + env(safe-area-inset-bottom, 0px));
     z-index: 160;
-    width: 54px;
-    height: 54px;
+    width: 48px;
+    height: 48px;
     border: none;
     border-radius: 50%;
     background: var(--accent);
@@ -2657,7 +2702,7 @@ button.calendar-day.current-month.selected {
 
 .app-footer {
     text-align: center;
-    padding: 16px 12px 84px;
+    padding: 16px 12px calc(76px + env(safe-area-inset-bottom, 0px));
     font-size: 0.78rem;
     color: var(--text-muted);
 }
@@ -2762,334 +2807,6 @@ button.calendar-day.current-month.selected {
 }
 
 /* ============================================
-   RESPONSIVE BREAKPOINTS
-   ============================================ */
-
-/* Prevent iOS zoom on small screens & polish mobile layout */
-@media (max-width: 599px) {
-    input[type="text"],
-    input[type="number"],
-    input[type="email"],
-    input[type="password"],
-    input[type="date"],
-    input[type="month"],
-    input[type="search"],
-    textarea,
-    select,
-    .calendar-jump select,
-    .date-picker-group select,
-    .currency-amount-group select {
-        font-size: 16px !important;
-    }
-
-    .currency-amount-group input {
-        font-size: 1.25rem !important;
-    }
-
-    /* Bento 2+1 KPI grid: Balance hero on top, Income & Expense side-by-side */
-    .summary-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-    }
-
-    .summary-card {
-        padding: 12px;
-    }
-
-    .summary-card.net-balance {
-        grid-column: 1 / -1;
-        order: -1;
-    }
-
-    .kpi-value {
-        font-size: 1.15rem;
-    }
-
-    .summary-card.net-balance .kpi-value {
-        font-size: 1.35rem;
-    }
-
-    .report-totals {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-    }
-
-    .report-totals .report-total:last-child {
-        grid-column: 1 / -1;
-        order: -1;
-    }
-
-    .report-filters,
-    .form-grid-2 {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    /* Single-row horizontal wallet switcher on mobile (wraps when managing) */
-    .wallet-section:not(.is-managing) .wallet-tabs {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        padding-bottom: 2px;
-    }
-
-    .wallet-section:not(.is-managing) .wallet-tabs::-webkit-scrollbar {
-        display: none;
-    }
-
-    .wallet-section:not(.is-managing) .wallet-item {
-        flex: 0 0 auto;
-    }
-
-    .wallet-section.is-managing .wallet-item {
-        flex: 1 1 100%;
-    }
-
-    .wallet-item.is-drop-target[data-drop-position="before"] {
-        border-left: 1px solid var(--focus-ring);
-        border-top: 4px solid var(--focus-ring);
-    }
-
-    .wallet-item.is-drop-target[data-drop-position="after"] {
-        border-right: 1px solid var(--focus-ring);
-        border-bottom: 4px solid var(--focus-ring);
-    }
-
-    /* Keep theme popover inside mobile viewport */
-    .theme-menu {
-        right: -46px;
-        max-width: calc(100vw - 24px);
-    }
-
-    .account-popover {
-        max-width: calc(100vw - 24px);
-    }
-
-    .calendar-section {
-        padding: 12px 10px;
-    }
-
-    .calendar-grid {
-        gap: 3px;
-    }
-
-    .calendar-day {
-        min-height: 54px;
-        padding: 4px 2px;
-    }
-
-    .day-income,
-    .day-expense {
-        font-size: 0.625rem;
-        letter-spacing: -0.03em;
-    }
-
-    .transaction-card {
-        display: grid;
-        grid-template-columns: 38px minmax(0, 1fr) auto;
-        gap: 6px 10px;
-        padding: 11px 12px;
-    }
-
-    .transaction-icon {
-        width: 38px;
-        height: 38px;
-        grid-row: 1 / 3;
-        align-self: start;
-    }
-
-    .transaction-amount {
-        grid-column: 2;
-        grid-row: 2;
-        margin-left: 0;
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
-
-    .transaction-actions {
-        grid-column: 3;
-        grid-row: 1 / 3;
-        flex-direction: column;
-        align-self: center;
-    }
-
-    .edit-btn,
-    .delete-btn {
-        min-height: 36px;
-        min-width: 48px;
-    }
-
-    .tag-list .remove-tag {
-        width: 34px;
-        height: 34px;
-        min-width: 34px;
-    }
-
-    .brand-sub {
-        display: none;
-    }
-}
-
-@media (max-width: 479px) {
-    .user-pill-btn {
-        padding: 0 8px 0 4px;
-        gap: 4px;
-    }
-
-    #user-email {
-        display: none;
-    }
-}
-
-/* Tablet & Small Desktop */
-@media (min-width: 600px) {
-    .calendar-header {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-    }
-
-    .calendar-title-row {
-        gap: 12px;
-    }
-
-    .calendar-controls {
-        justify-content: flex-end;
-    }
-
-    .calendar-jump {
-        flex: 0 0 auto;
-    }
-
-    .calendar-jump select {
-        flex: 0 0 auto;
-    }
-
-    .modal-overlay {
-        align-items: center;
-        padding: 20px;
-    }
-
-    .modal-content {
-        border-radius: var(--radius-xl);
-        max-height: calc(100dvh - 40px);
-    }
-
-    .pie-chart-layout {
-        flex-direction: row;
-        align-items: center;
-    }
-
-    .report-filters {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .calendar-day {
-        min-height: 76px;
-        padding: 6px;
-    }
-
-    .day-income,
-    .day-expense {
-        font-size: 0.7rem;
-    }
-}
-
-/* Desktop App Shell (≥ 768px) */
-@media (min-width: 768px) {
-    .desktop-nav {
-        display: inline-flex;
-    }
-
-    #header-add-btn {
-        display: inline-flex;
-    }
-
-    .mobile-bottom-nav,
-    .fab-button {
-        display: none !important;
-    }
-
-    .app-main {
-        padding: 20px 20px 32px;
-    }
-
-    .app-footer {
-        padding: 18px 20px 28px;
-    }
-
-    .settings-grid {
-        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
-
-    .report-analytics-grid {
-        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-    }
-}
-
-/* Desktop fine-pointer compact select sizing */
-@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
-    .calendar-jump select {
-        font-size: 0.85rem;
-    }
-
-    .date-picker-group select {
-        font-size: 0.9rem;
-    }
-}
-
-/* Wide Desktop 2-Column Dashboard (≥ 960px) */
-@media (min-width: 960px) {
-    .dashboard-grid {
-        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    }
-
-    .list-section {
-        position: sticky;
-        top: 76px;
-        max-height: calc(100vh - 96px);
-        overflow-y: auto;
-    }
-
-    .calendar-day {
-        min-height: 84px;
-        padding: 7px 6px;
-    }
-
-    .report-filters {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-}
-
-@media (max-width: 340px) {
-    .header-inner {
-        padding: 8px 10px;
-    }
-
-    .brand-text h1 {
-        font-size: 0.9rem;
-    }
-
-    .summary-grid,
-    .report-totals {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .theme-cards-grid {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-    }
-}
-
-/* ============================================
    UPGRADED FEATURES: DARK MODE, BUDGET, TRANSFER,
    RECURRING, TAG RENAME, BACKUP & 6-MONTH TREND
    ============================================ */
@@ -3109,7 +2826,7 @@ button.calendar-day.current-month.selected {
 
 .color-mode-segment {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 1fr 1fr auto;
     gap: 4px;
     padding: 4px;
     margin: 2px 4px 4px;
@@ -3583,7 +3300,7 @@ button.calendar-day.current-month.selected {
 }
 
 .trend-month-net {
-    font-size: 0.68rem;
+    font-size: 0.7rem;
     font-weight: 700;
     color: var(--text-muted);
     white-space: nowrap;
@@ -3613,5 +3330,609 @@ button.calendar-day.current-month.selected {
     .type-segment-btn {
         font-size: 0.78rem;
         padding: 0 4px;
+    }
+}
+
+/* ============================================
+   RESPONSIVE BREAKPOINTS (keep last so they win over base rules)
+   ============================================ */
+
+/* Prevent iOS zoom on small screens & polish mobile layout */
+@media (max-width: 599px) {
+    input[type="text"],
+    input[type="number"],
+    input[type="email"],
+    input[type="password"],
+    input[type="date"],
+    input[type="month"],
+    input[type="search"],
+    textarea,
+    select,
+    .calendar-jump select,
+    .date-picker-group select,
+    .currency-amount-group select {
+        font-size: 16px !important;
+    }
+
+    .currency-amount-group input {
+        font-size: 1.25rem !important;
+    }
+
+    /* Bento 2+1 KPI grid: Balance hero on top, Income & Expense side-by-side */
+    .summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .summary-card {
+        padding: 12px;
+    }
+
+    .summary-card.net-balance {
+        grid-column: 1 / -1;
+        order: -1;
+    }
+
+    .kpi-value {
+        font-size: 1.15rem;
+    }
+
+    .summary-card.net-balance .kpi-value {
+        font-size: 1.35rem;
+    }
+
+    .report-totals {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .report-totals .report-total:last-child {
+        grid-column: 1 / -1;
+        order: -1;
+    }
+
+    .form-grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .form-grid-2.is-paired {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* Category is hidden for transfers: let the remaining field fill the row */
+    .form-grid-2.is-paired > [hidden] + .form-group {
+        grid-column: 1 / -1;
+    }
+
+    .reports-section,
+    .controls-section,
+    .settings-side-section {
+        padding: 14px 12px;
+    }
+
+    .report-filters {
+        gap: 10px 8px;
+        padding: 12px 10px;
+    }
+
+    .report-field-query,
+    .report-field-period,
+    .report-field-month,
+    .report-reset {
+        grid-column: 1 / -1;
+    }
+
+    .report-field select {
+        padding-left: 10px;
+        padding-right: 24px;
+        background-position: right 7px center;
+    }
+
+    .report-quick-periods {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .trend-month-col {
+        padding: 6px 0;
+    }
+
+    .calendar-month-strip .month-strip-item {
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
+
+    /* The highlighted tab already says which wallet is selected */
+    .wallet-bar-label {
+        display: none;
+    }
+
+    .add-wallet-form .primary-btn {
+        flex: 1 1 100%;
+        min-height: 44px;
+    }
+
+    .emoji-quick-row {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        gap: 5px;
+    }
+
+    .emoji-chip {
+        width: 100%;
+        height: 40px;
+    }
+
+    .budget-card-row {
+        flex-wrap: nowrap;
+    }
+
+    .budget-card-row .ghost-btn {
+        flex-shrink: 0;
+    }
+
+    .quick-budget-form input {
+        flex: 1 1 calc(100% - 120px);
+        min-width: 0;
+    }
+
+    .quick-budget-form button {
+        flex: 1 1 0;
+        min-height: 40px;
+    }
+
+    .quick-amount-chips {
+        flex: 1 1 100%;
+    }
+
+    .amount-preview:empty {
+        display: none;
+    }
+
+    .quick-amt-chip {
+        flex: 1 1 auto;
+        height: 36px;
+        padding: 0 4px;
+    }
+
+    /* Single-row horizontal wallet switcher on mobile (wraps when managing) */
+    .wallet-section:not(.is-managing) .wallet-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+    }
+
+    .wallet-section:not(.is-managing) .wallet-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .wallet-section:not(.is-managing) .wallet-item {
+        flex: 0 0 auto;
+    }
+
+    .wallet-section.is-managing .wallet-item {
+        flex: 1 1 100%;
+    }
+
+    .wallet-item.is-drop-target[data-drop-position="before"] {
+        border-left: 1px solid var(--focus-ring);
+        border-top: 4px solid var(--focus-ring);
+    }
+
+    .wallet-item.is-drop-target[data-drop-position="after"] {
+        border-right: 1px solid var(--focus-ring);
+        border-bottom: 4px solid var(--focus-ring);
+    }
+
+    /* Keep theme popover inside mobile viewport */
+    .theme-menu {
+        right: -68px;
+        max-width: calc(100vw - 24px);
+    }
+
+    .account-popover {
+        max-width: calc(100vw - 24px);
+    }
+
+    .calendar-section {
+        padding: 12px 10px;
+    }
+
+    .calendar-grid {
+        gap: 3px;
+    }
+
+    .calendar-day {
+        min-height: 54px;
+        padding: 4px 1px 4px 2px;
+    }
+
+    .day-income,
+    .day-expense {
+        font-size: 0.625rem;
+        letter-spacing: -0.03em;
+    }
+
+    .edit-btn,
+    .delete-btn {
+        min-height: 36px;
+        min-width: 48px;
+    }
+
+
+    .brand-sub {
+        display: none;
+    }
+}
+
+@media (max-width: 479px) {
+    .user-pill-btn {
+        padding: 0 8px 0 4px;
+        gap: 4px;
+    }
+
+    #user-email {
+        display: none;
+    }
+}
+
+/* Tablet & Small Desktop */
+@media (min-width: 600px) {
+    .calendar-header {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .calendar-title-row {
+        gap: 12px;
+    }
+
+    .calendar-controls {
+        justify-content: flex-end;
+    }
+
+    .calendar-jump {
+        flex: 0 0 auto;
+    }
+
+    .calendar-jump select {
+        flex: 0 0 auto;
+    }
+
+    .modal-overlay {
+        align-items: center;
+        padding: 20px;
+    }
+
+    .modal-content {
+        border-radius: var(--radius-xl);
+        max-height: calc(100dvh - 40px);
+    }
+
+    .pie-chart-layout {
+        flex-direction: row;
+        align-items: center;
+    }
+
+    .report-filters {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .calendar-day {
+        min-height: 76px;
+        padding: 6px;
+    }
+
+    .day-income,
+    .day-expense {
+        font-size: 0.7rem;
+    }
+}
+
+/* Desktop App Shell (≥ 768px) */
+@media (min-width: 768px) {
+    .desktop-nav {
+        display: inline-flex;
+    }
+
+    #header-add-btn {
+        display: inline-flex;
+    }
+
+    .mobile-bottom-nav,
+    .fab-button {
+        display: none !important;
+    }
+
+    html {
+        --page-gutter: 20px;
+    }
+
+    .app-main {
+        padding-top: 20px;
+        padding-bottom: 32px;
+    }
+
+    .app-footer {
+        padding: 18px 20px 28px;
+    }
+
+    .settings-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+
+    .report-analytics-grid {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+}
+
+/* Tablet: keep the header on one line */
+@media (min-width: 768px) and (max-width: 959px) {
+    #header-add-btn {
+        width: 40px;
+        padding: 0;
+    }
+
+    #header-add-btn span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    #user-email {
+        display: none;
+    }
+}
+
+/* Comfortable touch targets on phones and tablets */
+@media (max-width: 599px), (pointer: coarse) {
+    .icon-btn,
+    .icon-pill-btn,
+    .close-btn,
+    .modal-close,
+    .toggle-password {
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+    }
+
+    .user-pill-btn,
+    .nav-tab {
+        height: 40px;
+    }
+
+    .ghost-btn,
+    .compact-primary-btn,
+    .calendar-today-btn,
+    .calendar-jump select,
+    .period-chip,
+    .report-export-btn,
+    .report-pagination button,
+    .recurring-due-chip,
+    .theme-option,
+    .popover-action,
+    .color-mode-btn,
+    .type-segment-btn,
+    .edit-btn,
+    .delete-btn {
+        min-height: 40px;
+    }
+
+    .wallet-item .wallet-tab {
+        min-height: 40px;
+    }
+
+    .wallet-drag-handle,
+    .wallet-item .edit-wallet,
+    .wallet-item .delete-wallet {
+        height: 40px;
+    }
+
+    .chart-currency-btn {
+        min-height: 36px;
+    }
+
+    .tag-list .edit-tag,
+    .tag-list .remove-tag {
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
+    }
+
+    .tag-list span {
+        gap: 0;
+        padding: 1px 2px 1px 12px;
+    }
+
+    .forgot-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+    }
+}
+
+/* Desktop fine-pointer compact select sizing */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+    input[type="text"],
+    input[type="number"],
+    input[type="email"],
+    input[type="password"],
+    input[type="search"],
+    input[type="date"],
+    input[type="month"],
+    textarea,
+    select,
+    .date-picker-group select,
+    .currency-amount-group select {
+        min-height: 40px;
+        font-size: 0.9rem;
+    }
+
+    .calendar-jump select {
+        min-height: 36px;
+        font-size: 0.85rem;
+    }
+
+    .primary-btn,
+    .report-reset {
+        min-height: 40px;
+    }
+
+    .currency-amount-group:not(.compact-currency-group) input {
+        font-size: 1.25rem;
+    }
+}
+
+/* Narrow transaction cards (phones, and the side panel on desktop):
+   description uses the full width, amount and buttons share the bottom row */
+@media (max-width: 599px) {
+    .transaction-card {
+        display: grid;
+        grid-template-columns: 38px minmax(0, 1fr) auto;
+        gap: 8px 10px;
+        padding: 11px 12px;
+    }
+
+    .transaction-icon {
+        width: 38px;
+        height: 38px;
+        align-self: start;
+    }
+
+    .transaction-details {
+        grid-column: 2 / -1;
+    }
+
+    .transaction-amount {
+        grid-column: 1 / 3;
+        margin-left: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* Wide Desktop 2-Column Dashboard (≥ 960px) */
+@media (min-width: 960px) {
+    .dashboard-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+
+    .list-section {
+        position: sticky;
+        top: 76px;
+        max-height: calc(100vh - 96px);
+        overflow-y: auto;
+    }
+
+    .list-section .transaction-card {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr) auto;
+        gap: 8px 12px;
+    }
+
+    .list-section .transaction-icon {
+        align-self: start;
+    }
+
+    .list-section .transaction-details {
+        grid-column: 2 / -1;
+    }
+
+    .list-section .transaction-amount {
+        grid-column: 2;
+        margin-left: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .calendar-day {
+        min-height: 84px;
+        padding: 7px 6px;
+    }
+
+    .report-filters {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+/* Large monitors: use more of the screen instead of a narrow centre column */
+@media (min-width: 1440px) {
+    html {
+        --content-width: 1320px;
+    }
+
+    .calendar-day {
+        min-height: 92px;
+    }
+}
+
+@media (min-width: 1800px) {
+    html {
+        --content-width: 1520px;
+    }
+
+    .calendar-day {
+        min-height: 108px;
+    }
+
+    .day-income,
+    .day-expense {
+        font-size: 0.78rem;
+    }
+}
+
+@media (max-width: 340px) {
+    .header-inner {
+        padding: 8px 10px;
+    }
+
+    .brand-text h1 {
+        font-size: 0.9rem;
+    }
+
+    .summary-grid,
+    .report-totals {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .theme-cards-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* Centred dialogs do not touch the iPhone home bar */
+@media (min-width: 600px) {
+    .modal-actions {
+        padding-bottom: 16px;
+    }
+
+    .modal-content .form-status {
+        bottom: 72px;
+    }
+}
+
+/* Phone held sideways: let the whole form scroll, there is no room for pinned buttons */
+@media (max-height: 480px) {
+    .modal-header {
+        padding: 8px 16px;
+    }
+
+    .modal-actions,
+    .modal-content .form-status {
+        position: static;
     }
 }

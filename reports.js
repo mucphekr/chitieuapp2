@@ -147,7 +147,7 @@ function initializeReports() {
     };
 
     function field(name, title, type, options) {
-        var wrapper = reportElement('div', 'report-field');
+        var wrapper = reportElement('div', 'report-field report-field-' + name);
         var label = reportElement('label', '', title);
         label.htmlFor = 'report-' + name;
         var input = document.createElement(options ? 'select' : 'input');
@@ -174,9 +174,9 @@ function initializeReports() {
     field('start', 'Từ ngày', 'date');
     field('end', 'Đến ngày', 'date');
     field('type', 'Loại giao dịch', null, [['', 'Tất cả'], ['income', 'Thu nhập'], ['expense', 'Chi tiêu'], ['transfer', 'Chuyển ví']]);
-    field('category', 'Danh mục', null, [['', 'Tất cả danh mục']]);
-    field('source', 'Nguồn tiền', null, [['', 'Tất cả nguồn tiền']]);
-    field('member', 'Thành viên', null, [['', 'Tất cả thành viên']]);
+    field('category', 'Danh mục', null, [['', 'Tất cả']]);
+    field('source', 'Nguồn tiền', null, [['', 'Tất cả']]);
+    field('member', 'Thành viên', null, [['', 'Tất cả']]);
 
     var reset = reportElement('button', 'report-reset', 'Đặt lại bộ lọc');
     reset.type = 'button';
@@ -324,9 +324,9 @@ function resetReportsState() {
     if (reportDom.chartSection) reportDom.chartSection.style.display = 'none';
     if (reportDom.trendSection) reportDom.trendSection.style.display = 'none';
     reportDom.pagination.hidden = true;
-    updateReportChoices('category', [], 'Tất cả danh mục');
-    updateReportChoices('source', [], 'Tất cả nguồn tiền');
-    updateReportChoices('member', [], 'Tất cả thành viên');
+    updateReportChoices('category', [], 'Tất cả');
+    updateReportChoices('source', [], 'Tất cả');
+    updateReportChoices('member', [], 'Tất cả');
     syncReportInputs();
 }
 
@@ -368,9 +368,9 @@ function renderReports() {
 
     var walletTransactions = getFilteredTransactions();
     var configuredMembers = typeof getSafeMembers === 'function' ? getSafeMembers() : [];
-    updateReportChoices('category', categories.concat(walletTransactions.map(function(t) { return t.category; })), 'Tất cả danh mục');
-    updateReportChoices('source', sources.concat(walletTransactions.map(function(t) { return t.source; })), 'Tất cả nguồn tiền');
-    updateReportChoices('member', configuredMembers.concat(walletTransactions.map(function(t) { return t.member; })), 'Tất cả thành viên');
+    updateReportChoices('category', categories.concat(walletTransactions.map(function(t) { return t.category; })), 'Tất cả');
+    updateReportChoices('source', sources.concat(walletTransactions.map(function(t) { return t.source; })), 'Tất cả');
+    updateReportChoices('member', configuredMembers.concat(walletTransactions.map(function(t) { return t.member; })), 'Tất cả');
 
     var invalidRange = reportState.period === 'custom' && reportState.start && reportState.end && reportState.start > reportState.end;
     var missingMonth = reportState.period === 'month' && !reportState.month;

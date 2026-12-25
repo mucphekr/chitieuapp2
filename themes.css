@@ -4,7 +4,7 @@
    ============================================ */
 
 :root,
-[data-theme="spring"] {
+:root[data-theme="spring"] {
     color-scheme: light;
 
     --bg-page: #fdf8fa;
@@ -58,7 +58,7 @@
 }
 
 /* === ☀️ MÙA HÈ (여름) — Ocean Breeze === */
-[data-theme="summer"] {
+:root[data-theme="summer"] {
     --bg-page: #f3f9fc;
     --bg-card: #ffffff;
     --bg-subtle: #eaf4fa;
@@ -101,7 +101,7 @@
 }
 
 /* === 🍁 MÙA THU (가을) — Warm Maple === */
-[data-theme="autumn"] {
+:root[data-theme="autumn"] {
     --bg-page: #fcf8f2;
     --bg-card: #ffffff;
     --bg-subtle: #f7efe4;
@@ -144,7 +144,7 @@
 }
 
 /* === ❄️ MÙA ĐÔNG (겨울) — Crisp Glacier === */
-[data-theme="winter"] {
+:root[data-theme="winter"] {
     --bg-page: #f2f7fc;
     --bg-card: #ffffff;
     --bg-subtle: #e9f2fa;
@@ -190,7 +190,7 @@
    🌙 DARK MODE — 4 KOREAN SEASONS NIGHT PALETTES
    ============================================ */
 
-[data-color-mode="dark"] {
+:root[data-color-mode="dark"] {
     color-scheme: dark;
 
     --income: #34d399;
@@ -215,8 +215,8 @@
 }
 
 /* 🌸 Spring Night */
-[data-color-mode="dark"],
-[data-theme="spring"][data-color-mode="dark"] {
+:root[data-color-mode="dark"],
+:root[data-theme="spring"][data-color-mode="dark"] {
     --bg-page: #151116;
     --bg-card: #1e1820;
     --bg-subtle: #271f2a;
@@ -243,7 +243,7 @@
 }
 
 /* ☀️ Summer Night */
-[data-theme="summer"][data-color-mode="dark"] {
+:root[data-theme="summer"][data-color-mode="dark"] {
     --bg-page: #0d161f;
     --bg-card: #14212e;
     --bg-subtle: #1b2c3d;
@@ -270,7 +270,7 @@
 }
 
 /* 🍁 Autumn Night */
-[data-theme="autumn"][data-color-mode="dark"] {
+:root[data-theme="autumn"][data-color-mode="dark"] {
     --bg-page: #17120f;
     --bg-card: #211a16;
     --bg-subtle: #2b221c;
@@ -297,7 +297,7 @@
 }
 
 /* ❄️ Winter Night */
-[data-theme="winter"][data-color-mode="dark"] {
+:root[data-theme="winter"][data-color-mode="dark"] {
     --bg-page: #0e141d;
     --bg-card: #161f2c;
     --bg-subtle: #1e2a3b;

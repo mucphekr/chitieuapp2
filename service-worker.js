@@ -1,13 +1,13 @@
 // Service Worker cho Sổ Tay Chi Tiêu Gia Đình
-const CACHE_NAME = 'chitieu-v2.4';
+const CACHE_NAME = 'chitieu-v2.5';
 const urlsToCache = [
     './',
     './index.html',
-    './style.css?v=2.4',
-    './themes.css?v=2.4',
-    './script.js?v=2.4',
-    './wallets.js?v=2.4',
-    './reports.js?v=2.4',
+    './style.css?v=2.5',
+    './themes.css?v=2.5',
+    './script.js?v=2.5',
+    './wallets.js?v=2.5',
+    './reports.js?v=2.5',
     './manifest.json',
     './icons/icon.svg',
     './icons/icon-180x180.png',
