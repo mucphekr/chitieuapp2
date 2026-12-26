@@ -3,6 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <!-- iPhone/iPad: Safari can zoom in when a field gets focus and never zoom back out.
+         maximum-scale=1 stops that. Set on iOS only: Android would also lose pinch zoom. -->
+    <script>
+        (function() {
+            var isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+                (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+            var viewport = document.querySelector('meta[name="viewport"]');
+            if (isIOS && viewport) viewport.content += ', maximum-scale=1';
+        })();
+    </script>
     <title>Sổ Tay Chi Tiêu Gia Đình</title>
 
     <!-- PWA Meta Tags -->
