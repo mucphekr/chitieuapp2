@@ -2929,6 +2929,7 @@ async function handleAddTransaction(e) {
         setTransactionStatus('transaction-save-status', 'Đã lưu giao dịch thành công.', false);
         if (typeof closeAddTransactionModal === 'function') closeAddTransactionModal();
         showAppToast('Đã lưu giao dịch mới.', 'success');
+        if (typeof window !== 'undefined' && window.SeasonEffects) window.SeasonEffects.burst(currentTheme);
     } catch (error) {
         if (!isSessionCurrent(session)) return;
         console.error('Lỗi khi ghi giao dịch:', error);
@@ -3525,14 +3526,13 @@ var DARK_THEME_COLORS = {
 
 var currentTheme = 'spring';
 var currentColorMode = 'auto';
-var particleContainer = null;
 
+// On by default; stays off once the user turns it off
 function isSeasonEffectsEnabled() {
     try {
-        return typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
-            && localStorage.getItem('app_season_effects') === 'true';
+        return localStorage.getItem('app_season_effects') !== 'false';
     } catch (_) {
-        return false;
+        return true;
     }
 }
 
@@ -3576,38 +3576,10 @@ function applyColorMode(modePref) {
     updateMetaThemeColor();
 }
 
-function renderSeasonParticles(theme) {
-    if (particleContainer && particleContainer.parentNode) {
-        particleContainer.remove();
+function renderSeasonEffects(theme) {
+    if (typeof window !== 'undefined' && window.SeasonEffects) {
+        window.SeasonEffects.render(theme, isSeasonEffectsEnabled());
     }
-    particleContainer = null;
-    if (!document.body || !isSeasonEffectsEnabled()) return;
-
-    particleContainer = document.createElement('div');
-    particleContainer.className = 'season-particles';
-    particleContainer.setAttribute('aria-hidden', 'true');
-
-    var count = (typeof window !== 'undefined' && window.innerWidth < 600) ? 5 : 8;
-    var symbols = {
-        winter: ['❄', '❅', '✦'],
-        autumn: ['🍁', '🍂']
-    };
-    for (var i = 0; i < count; i++) {
-        var node = document.createElement('div');
-        node.className = 'season-particle ' + (
-            theme === 'winter' ? 'is-snow' :
-            theme === 'autumn' ? 'is-leaf' :
-            theme === 'summer' ? 'is-spark' : 'is-petal'
-        );
-        if (symbols[theme]) {
-            node.textContent = symbols[theme][i % symbols[theme].length];
-        }
-        node.style.left = ((i * (100 / count)) + 4 + (i % 3) * 3) + '%';
-        node.style.animationDuration = (11 + (i % 4) * 3) + 's';
-        node.style.animationDelay = -(i * 1.9) + 's';
-        particleContainer.appendChild(node);
-    }
-    document.body.appendChild(particleContainer);
 }
 
 function applyTheme(theme) {
@@ -3626,7 +3598,7 @@ function applyTheme(theme) {
             opt.classList.toggle('active', opt.getAttribute('data-theme') === theme);
         });
     }
-    renderSeasonParticles(theme);
+    renderSeasonEffects(theme);
 }
 
 function setupPwaInstallButtons() {
@@ -3756,7 +3728,7 @@ function initThemeSystem() {
                     localStorage.setItem('app_season_effects', this.checked ? 'true' : 'false');
                 }
             } catch (_) {}
-            renderSeasonParticles(currentTheme);
+            renderSeasonEffects(currentTheme);
         });
     }
 

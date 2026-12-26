@@ -1,0 +1,367 @@
+/* ============================================
+   SEASONAL SCENERY (see seasons.js)
+   Everything here is decorative and only active while <html> has .season-on
+   ============================================ */
+
+:root[data-theme="spring"], :root {
+    --s-sky-1: #ffd9e8; --s-sky-2: #fff3e6; --s-orb: #fff4c9; --s-glow: #ffe9a8;
+    --s-far: #f5b9cf; --s-mid: #b9dfae; --s-near: #8cc98a;
+}
+:root[data-theme="summer"] {
+    --s-sky-1: #8fdcff; --s-sky-2: #e3f8ff; --s-orb: #ffd84a; --s-glow: #ffe98a;
+    --s-far: #6cc7ee; --s-mid: #2fa3dc; --s-near: #0b7fc0;
+}
+:root[data-theme="autumn"] {
+    --s-sky-1: #ffc98a; --s-sky-2: #fff0d6; --s-orb: #ff9a4d; --s-glow: #ffcb7d;
+    --s-far: #eeb27a; --s-mid: #d98a4e; --s-near: #b5653a;
+}
+:root[data-theme="winter"] {
+    --s-sky-1: #a9cdf5; --s-sky-2: #eaf4ff; --s-orb: #ffffff; --s-glow: #ffffff;
+    --s-far: #86aede; --s-mid: #dcebfb; --s-near: #ffffff;
+}
+:root[data-color-mode="dark"] {
+    --s-sky-1: #2a1533; --s-sky-2: #5c2a52; --s-orb: #fff2d4; --s-glow: #f7c6e0;
+    --s-far: #6b3560; --s-mid: #3d4a3d; --s-near: #2a382d;
+}
+:root[data-theme="summer"][data-color-mode="dark"] {
+    --s-sky-1: #071b33; --s-sky-2: #12507a; --s-orb: #fdf3c4; --s-glow: #9fd8ff;
+    --s-far: #125f8f; --s-mid: #0c4a75; --s-near: #083556;
+}
+:root[data-theme="autumn"][data-color-mode="dark"] {
+    --s-sky-1: #28130f; --s-sky-2: #7a3a1c; --s-orb: #ffc27a; --s-glow: #ff9d52;
+    --s-far: #6e3a20; --s-mid: #4d2a1a; --s-near: #331d13;
+}
+:root[data-theme="winter"][data-color-mode="dark"] {
+    --s-sky-1: #0a1730; --s-sky-2: #2a4c80; --s-orb: #f4f9ff; --s-glow: #a9cbff;
+    --s-far: #3a5a8c; --s-mid: #8fabd0; --s-near: #b9cde8;
+}
+
+/* --- Artwork colours --- */
+.s-far { fill: var(--s-far); }
+.s-mid { fill: var(--s-mid); }
+.s-near { fill: var(--s-near); }
+.s-orb { fill: var(--s-orb); }
+.s-glow { fill: var(--s-glow); opacity: 0.35; transform-box: fill-box; transform-origin: center; animation: seasonPulse 5s ease-in-out infinite; }
+.s-rays { fill: var(--s-orb); animation: seasonSpin 40s linear infinite; }
+.s-cloud { fill: #ffffff; opacity: 0.85; animation: seasonFloat 11s ease-in-out infinite alternate; }
+.s-cloud.is-slow { animation-duration: 17s; }
+.s-stars { fill: #ffffff; display: none; }
+.s-stars circle { animation: seasonTwinkle 3.4s ease-in-out infinite; }
+.s-branch { fill: none; stroke: #7d5148; stroke-width: 6; stroke-linecap: round; }
+.s-branch path + path { stroke-width: 4; }
+.s-petal { fill: #ff9fc2; }
+.s-pistil { fill: #ffe082; }
+.s-meadow { fill: #ffffff; opacity: 0.8; }
+.s-sail { fill: #ffffff; }
+.s-sail.is-second { fill: #ffd0c2; }
+.s-hull { fill: #e8553f; }
+.s-trunk { fill: #6b4632; }
+[data-theme="spring"] .s-leaf-a { fill: #ffa9c8; }
+[data-theme="spring"] .s-leaf-b { fill: #ffc4d9; }
+[data-theme="spring"] .s-leaf-c { fill: #ff8db5; }
+.s-leaf-a { fill: #e2562c; }
+.s-leaf-b { fill: #f28a2e; }
+.s-leaf-c { fill: #d13b2a; }
+.s-pine { fill: #2f7a66; }
+.s-snowcap, .s-snowman { fill: #ffffff; }
+.s-scarf { fill: #e5484d; }
+.s-coal { fill: #26323f; }
+.s-carrot { fill: #ff8a3c; }
+.s-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: seasonSway 5s ease-in-out infinite alternate; }
+.s-boat { transform-box: fill-box; transform-origin: 50% 100%; animation: seasonBob 4.5s ease-in-out infinite alternate; }
+.s-wave { animation: seasonWave 9s linear infinite; }
+.s-wave.s-mid { animation-duration: 6.5s; animation-direction: reverse; }
+.s-wave.s-near { animation-duration: 5s; }
+
+[data-color-mode="dark"] .s-stars { display: block; }
+[data-color-mode="dark"] .s-rays { display: none; }
+[data-color-mode="dark"] .s-cloud { opacity: 0.16; }
+[data-color-mode="dark"] .s-pine { fill: #1f5a50; }
+[data-color-mode="dark"] .s-snowcap, [data-color-mode="dark"] .s-snowman { fill: #dfeaf8; }
+[data-color-mode="dark"] .s-meadow { opacity: 0.35; }
+
+/* --- Full page backdrop --- */
+.season-scene {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    overflow: hidden;
+    pointer-events: none;
+    background: linear-gradient(var(--s-sky-1), var(--s-sky-2) 60%, var(--bg-page));
+    animation: seasonAppear 0.7s ease;
+}
+
+.season-landscape {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 40%;
+    opacity: 0.85;
+}
+
+/* The backdrop itself stays still: repainting a full screen would drain the battery */
+.season-scene svg * {
+    animation: none;
+}
+
+.season-on .auth-overlay {
+    background: transparent;
+}
+
+/* Cards let a hint of the scenery through; the first line is the fallback */
+.season-on .card,
+.season-on .summary-card {
+    background: var(--bg-card);
+    background: color-mix(in srgb, var(--bg-card) 93%, transparent);
+}
+
+.season-on .app-footer {
+    color: var(--text-secondary);
+}
+
+.season-on .app-footer p {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--bg-card);
+}
+
+/* --- Banner behind the overview heading --- */
+.season-on .season-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 6px;
+    min-height: 168px;
+    padding: 16px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-sm);
+}
+
+.season-hero-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(var(--s-sky-1), var(--s-sky-2));
+    animation: seasonAppear 0.7s ease;
+}
+
+.season-hero-art > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Soft veil keeps the heading readable on every scene */
+.season-hero-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--bg-card) 42%, transparent 66%);
+}
+
+.season-hero-tag {
+    order: -1;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-on);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.season-on .season-hero h2 {
+    font-size: 1.3rem;
+    font-weight: 800;
+}
+
+.season-on .season-hero .section-caption {
+    max-width: 400px;
+    color: var(--text-secondary);
+}
+
+/* --- Summary cards pick up their own colour --- */
+.season-on .summary-card {
+    position: relative;
+    overflow: hidden;
+}
+
+.season-on .summary-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 4px;
+    background: var(--balance);
+}
+
+.season-on .summary-card.income-total::before { background: var(--income); }
+.season-on .summary-card.expense-total::before { background: var(--expense); }
+
+/* --- Particles: <i> travels, <b> sways and carries the shape --- */
+.season-particles {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+}
+
+.season-particles.is-back { z-index: -1; }
+.season-particles.is-front { z-index: 40; }
+.season-particles.is-hero { position: absolute; }
+
+body.modal-open .season-particles,
+body.tab-hidden .season-particles {
+    display: none;
+}
+
+body.tab-hidden .season-scene *,
+body.tab-hidden .season-hero-art *,
+body.modal-open .season-scene *,
+body.modal-open .season-hero-art * {
+    animation-play-state: paused;
+}
+
+.season-particle {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    animation: seasonFall 12s linear infinite;
+}
+
+.season-particle b {
+    display: block;
+    width: calc(16px * var(--size));
+    height: calc(16px * var(--size));
+    font-weight: 400;
+    line-height: 1;
+    animation: seasonDrift 3.5s ease-in-out infinite alternate;
+}
+
+[data-theme="spring"] .season-particle b {
+    border-radius: 90% 10% 90% 30%;
+    background: linear-gradient(135deg, #ffd3e2, #ff86b0);
+}
+[data-theme="spring"] .season-particle .kind-1 { background: linear-gradient(135deg, #ffffff, #ffb3cd); }
+
+[data-theme="autumn"] .season-particle b { width: auto; height: auto; font-size: calc(19px * var(--size)); }
+[data-theme="autumn"] .season-particle b::before { content: '🍁'; }
+[data-theme="autumn"] .season-particle .kind-1::before { content: '🍂'; }
+
+[data-theme="winter"] .season-particle b {
+    border-radius: 50%;
+    background: radial-gradient(circle, #ffffff 35%, rgba(255, 255, 255, 0.35) 70%);
+    box-shadow: 0 0 4px rgba(70, 120, 190, 0.55);
+    scale: 0.75;
+}
+[data-theme="winter"] .season-particle .kind-0 {
+    width: auto;
+    height: auto;
+    background: none;
+    box-shadow: none;
+    color: #5b9fe3;
+    font-size: calc(22px * var(--size));
+}
+[data-theme="winter"] .season-particle .kind-0::before { content: '❄\FE0E'; }
+[data-theme="winter"][data-color-mode="dark"] .season-particle .kind-0 { color: #cfe5ff; }
+
+/* Summer rises: bubbles by day, fireflies at night */
+[data-theme="summer"] .season-particle { animation-direction: reverse; }
+[data-theme="summer"] .season-particle b {
+    border: 1.5px solid rgba(255, 255, 255, 0.95);
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #ffffff 0 14%, rgba(120, 205, 250, 0.45) 40%, rgba(40, 150, 215, 0.35));
+}
+[data-theme="summer"] .season-particle .kind-1 { border: 0; background: radial-gradient(circle, #fff6c2 20%, #ffd23f 45%, rgba(255, 210, 63, 0) 72%); }
+[data-theme="summer"][data-color-mode="dark"] .season-particle b {
+    border: 0;
+    background: radial-gradient(circle, #fbffc9 12%, #d9f55b 28%, rgba(200, 240, 70, 0.25) 50%, transparent 72%);
+}
+[data-theme="summer"][data-color-mode="dark"] .season-particle { opacity: 0.95; }
+
+/* --- Burst after saving a transaction --- */
+.season-burst {
+    position: fixed;
+    left: 50%;
+    top: 46%;
+    z-index: 10002;
+    pointer-events: none;
+}
+
+.season-burst i {
+    position: absolute;
+    font-style: normal;
+    opacity: 0;
+    animation: seasonBurst 1.5s cubic-bezier(0.15, 0.75, 0.35, 1) both;
+}
+
+@keyframes seasonFall { from { transform: translate3d(0, -8%, 0); } to { transform: translate3d(0, 104%, 0); } }
+@keyframes seasonDrift { from { transform: translate3d(-14px, 0, 0) rotate(-35deg); } to { transform: translate3d(14px, 0, 0) rotate(65deg); } }
+@keyframes seasonTurn { from { transform: rotate(-35deg); } to { transform: rotate(65deg); } }
+@keyframes seasonSway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+@keyframes seasonBob { from { transform: translate(-6px, 2px) rotate(-3deg); } to { transform: translate(8px, -3px) rotate(3deg); } }
+@keyframes seasonWave { from { transform: translateX(0); } to { transform: translateX(100px); } }
+@keyframes seasonSpin { to { transform: rotate(360deg); } }
+@keyframes seasonFloat { from { transform: translateX(-10px); } to { transform: translateX(16px); } }
+@keyframes seasonPulse { 50% { transform: scale(1.12); opacity: 0.5; } }
+@keyframes seasonTwinkle { 50% { opacity: 0.25; } }
+@keyframes seasonAppear { from { opacity: 0; } }
+@keyframes seasonBurst {
+    0% { transform: translate3d(-50%, -50%, 0) scale(0.3); opacity: 0; }
+    15% { opacity: 1; }
+    60% { opacity: 1; }
+    100% { transform: translate3d(calc(-50% + var(--x)), calc(-50% + var(--y) + 60px), 0) rotate(var(--r)); opacity: 0; }
+}
+
+@media (max-width: 599px) {
+    .season-on .season-hero {
+        min-height: 150px;
+        padding: 14px 16px;
+    }
+
+    .season-on .season-hero h2 {
+        font-size: 1.15rem;
+    }
+
+    .season-on .season-hero .section-caption {
+        max-width: 210px;
+        font-size: 0.75rem;
+    }
+
+    .season-hero-art::after {
+        background: linear-gradient(90deg, var(--bg-card) 25%, color-mix(in srgb, var(--bg-card) 85%, transparent) 55%, transparent 80%);
+    }
+}
+
+@media (max-width: 767px) {
+    .season-landscape {
+        bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+        height: 30%;
+    }
+}
+
+@media (max-width: 1199px) {
+    .season-particles.is-front b {
+        max-width: 14px;
+        max-height: 14px;
+        font-size: 14px !important;
+        animation-name: seasonTurn;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .season-particles {
+        display: none !important;
+    }
+
+    .season-scene *,
+    .season-hero-art * {
+        animation: none !important;
+    }
+}

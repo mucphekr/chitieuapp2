@@ -2760,7 +2760,7 @@ button.calendar-day.current-month.selected {
     width: max-content;
     max-width: calc(100vw - 24px);
     border-color: var(--accent);
-    background: var(--accent-soft);
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--bg-card);
     color: var(--accent-soft-text);
 }
 
@@ -2781,13 +2781,13 @@ button.calendar-day.current-month.selected {
 
 .app-toast.is-success {
     border-color: var(--income-border);
-    background: var(--income-bg);
+    background: linear-gradient(var(--income-bg), var(--income-bg)) var(--bg-card);
     color: var(--income);
 }
 
 .app-toast.is-error {
     border-color: var(--expense-border);
-    background: var(--expense-bg);
+    background: linear-gradient(var(--expense-bg), var(--expense-bg)) var(--bg-card);
     color: var(--expense);
 }
 
