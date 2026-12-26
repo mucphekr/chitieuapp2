@@ -632,7 +632,7 @@ function resetSessionState() {
         'category-list', 'source-list', 'member-list', 'recurring-list', 'recurring-due-chips',
         'transaction-list', 'selected-date-summary', 'selected-date-text',
         'edit-wallet', 'edit-to-wallet', 'edit-category', 'edit-source', 'edit-member',
-        'calendar-month-summary', 'description-suggestions'].forEach(function(id) {
+        'calendar-month-summary'].forEach(function(id) {
         var element = document.getElementById(id);
         if (element) element.replaceChildren();
     });
@@ -1064,35 +1064,21 @@ function updateAmountPreview(amountId, currencyId, previewId) {
 
 var descriptionLookupMap = new Map();
 
-function refreshDescriptionSuggestions() {
-    var datalist = document.getElementById('description-suggestions');
-    if (!datalist || !Array.isArray(transactions)) return;
+// Remembers the category/source last used for a description so they can be filled in
+// quietly while typing. Nothing is listed on screen.
+function refreshDescriptionLookup() {
+    if (!Array.isArray(transactions)) return;
     descriptionLookupMap.clear();
-    var counts = new Map();
-
     transactions.forEach(function(t) {
         var desc = String(t.description || '').trim();
-        if (!desc || desc.length < 2) return;
+        if (desc.length < 2) return;
         var key = desc.toLocaleLowerCase('vi');
-        counts.set(key, { text: desc, count: (counts.has(key) ? counts.get(key).count : 0) + 1 });
-        if (!descriptionLookupMap.has(key)) {
-            descriptionLookupMap.set(key, {
-                category: t.category || '',
-                source: t.source || '',
-                currency: t.currency || 'KRW'
-            });
-        }
-    });
-
-    var sorted = Array.from(counts.values())
-        .sort(function(a, b) { return b.count - a.count; })
-        .slice(0, 30);
-
-    datalist.replaceChildren();
-    sorted.forEach(function(entry) {
-        var opt = document.createElement('option');
-        opt.value = entry.text;
-        datalist.appendChild(opt);
+        if (descriptionLookupMap.has(key)) return;
+        descriptionLookupMap.set(key, {
+            category: t.category || '',
+            source: t.source || '',
+            currency: t.currency || 'KRW'
+        });
     });
 }
 
@@ -1354,7 +1340,7 @@ function scheduleRender() {
     _renderScheduled = true;
     var runner = function() {
         _renderScheduled = false;
-        if (typeof refreshDescriptionSuggestions === 'function') refreshDescriptionSuggestions();
+        if (typeof refreshDescriptionLookup === 'function') refreshDescriptionLookup();
         if (typeof updateOrphanTransactionsBanner === 'function') updateOrphanTransactionsBanner();
         calculateSummary();
         renderCalendar();

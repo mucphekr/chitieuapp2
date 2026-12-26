@@ -3914,6 +3914,18 @@ button.calendar-day.current-month.selected {
     }
 }
 
+/* Wallet and date share a row here, so give the year enough room */
+@media (min-width: 600px) {
+    .date-picker-group select {
+        padding: 8px 15px 8px 4px;
+        background-position: right 2px center;
+    }
+
+    .date-picker-group select[id$="year"] {
+        flex: 1.7;
+    }
+}
+
 /* Centred dialogs do not touch the iPhone home bar */
 @media (min-width: 600px) {
     .modal-actions {

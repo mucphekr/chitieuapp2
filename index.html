@@ -53,9 +53,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
 
-    <link rel="stylesheet" href="themes.css?v=2.6">
-    <link rel="stylesheet" href="style.css?v=2.6">
-    <link rel="stylesheet" href="seasons.css?v=2.6">
+    <link rel="stylesheet" href="themes.css?v=2.7">
+    <link rel="stylesheet" href="style.css?v=2.7">
+    <link rel="stylesheet" href="seasons.css?v=2.7">
 
     <!-- Firebase SDK (Compat) -->
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
@@ -353,7 +353,7 @@
                                 <div id="budget-progress-fill" class="budget-progress-fill"></div>
                             </div>
                         </div>
-                        <form id="quick-budget-form" class="quick-budget-form" hidden>
+                        <form id="quick-budget-form" class="quick-budget-form" autocomplete="off" hidden>
                             <select id="quick-budget-currency" aria-label="Tiền tệ hạn mức">
                                 <option value="KRW">₩ KRW</option>
                                 <option value="VND">₫ VND</option>
@@ -501,7 +501,7 @@
                             <div class="setting-block">
                                 <h3>Mẫu giao dịch định kỳ hàng tháng</h3>
                                 <p class="setting-desc">Lưu các khoản lặp lại mỗi tháng (tiền nhà, điện nước, internet, lương...) để nhắc và ghi chỉ với 1 chạm.</p>
-                                <form id="add-recurring-form" class="recurring-add-form">
+                                <form id="add-recurring-form" class="recurring-add-form" autocomplete="off">
                                     <div class="form-grid-2">
                                         <select id="rec-type" aria-label="Loại định kỳ">
                                             <option value="expense">Chi tiêu</option>
@@ -719,9 +719,6 @@
             </div>
         </div>
 
-        <!-- Autocomplete Datalist for Smart Description Suggestions -->
-        <datalist id="description-suggestions"></datalist>
-
         <!-- Modal: Chỉnh Sửa Giao Dịch -->
         <div class="modal-overlay" id="edit-transaction-modal" role="dialog" aria-modal="true" aria-labelledby="edit-transaction-title" tabindex="-1" style="display: none;">
             <div class="modal-content">
@@ -729,7 +726,7 @@
                     <h3 id="edit-transaction-title">Chỉnh Sửa Giao Dịch</h3>
                     <button type="button" class="modal-close" aria-label="Đóng chỉnh sửa giao dịch" onclick="closeEditTransactionModal()">✕</button>
                 </div>
-                <form id="edit-transaction-form">
+                <form id="edit-transaction-form" autocomplete="off">
                     <input type="hidden" id="edit-transaction-id">
 
                     <div class="type-segment type-segment-3" data-sync-select="edit-type" role="group" aria-label="Loại giao dịch">
@@ -760,7 +757,7 @@
 
                     <div class="form-group">
                         <label for="edit-description">Mô tả</label>
-                        <input type="text" id="edit-description" list="description-suggestions" placeholder="Ví dụ: Đi siêu thị, ăn tối..." required>
+                        <input type="text" id="edit-description" autocomplete="off" placeholder="Ví dụ: Đi siêu thị, ăn tối..." required>
                     </div>
 
                     <div class="form-grid-2">
@@ -829,7 +826,7 @@
                     <h3 id="add-transaction-title">Thêm Giao Dịch Mới</h3>
                     <button type="button" class="modal-close" aria-label="Đóng form thêm giao dịch" onclick="closeAddTransactionModal()">✕</button>
                 </div>
-                <form id="add-transaction-form">
+                <form id="add-transaction-form" autocomplete="off">
                     <div class="type-segment type-segment-3" data-sync-select="type" role="group" aria-label="Loại giao dịch">
                         <button type="button" class="type-segment-btn active" data-value="expense">Chi tiêu</button>
                         <button type="button" class="type-segment-btn" data-value="income">Thu nhập</button>
@@ -864,7 +861,7 @@
 
                     <div class="form-group">
                         <label for="description">Mô tả</label>
-                        <input type="text" id="description" list="description-suggestions" placeholder="Ví dụ: Đi chợ, tiền cà phê, lương..." required>
+                        <input type="text" id="description" autocomplete="off" placeholder="Ví dụ: Đi chợ, tiền cà phê, lương..." required>
                     </div>
 
                     <div class="form-grid-2">
@@ -939,10 +936,10 @@
     <!-- Non-blocking Toast Container -->
     <div id="app-toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="seasons.js?v=2.6"></script>
-    <script src="script.js?v=2.6"></script>
-    <script src="wallets.js?v=2.6"></script>
-    <script src="reports.js?v=2.6"></script>
+    <script src="seasons.js?v=2.7"></script>
+    <script src="script.js?v=2.7"></script>
+    <script src="wallets.js?v=2.7"></script>
+    <script src="reports.js?v=2.7"></script>
 
     <!-- PWA Service Worker & Install Prompt Wiring -->
     <script>
